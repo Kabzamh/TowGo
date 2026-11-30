@@ -1,0 +1,417 @@
+From 4bbf3dbc7dfa13932a7acec8228180efd5695c6e Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 09:24:02 +0000
+Subject: [PATCH] Point news app public API calls at Supabase newsroom-public
+ edge function
+
+The CMS's /api/public Vercel function can't be deployed (Vercel token is
+limited), so the news app's cross-origin /api/public calls now hit the
+Supabase newsroom-public edge function directly. Updated:
+- src/lib/cms.ts: CMS_BASE now points at the edge function; call sites
+  drop the /api/public path prefix.
+- src/lib/comments.ts: fetch/post comment calls use the edge function.
+- src/lib/providers.tsx: all CMS /api/public reads use NEWSROOM_PUBLIC_API.
+- src/pages-news.tsx: comment read/post endpoints use NEWSROOM_PUBLIC_API.
+- api/story-meta.js: server-side CMS resolver points at the edge function.
+---
+ api/story-meta.js     |  9 ++++--
+ package-lock.json     | 66 -------------------------------------------
+ src/lib/cms.ts        | 10 +++++--
+ src/lib/comments.ts   |  4 +--
+ src/lib/providers.tsx | 14 ++++-----
+ src/pages-news.tsx    |  4 +--
+ 6 files changed, 24 insertions(+), 83 deletions(-)
+
+diff --git a/api/story-meta.js b/api/story-meta.js
+index 8cb5a5b..b29eb2a 100644
+--- a/api/story-meta.js
++++ b/api/story-meta.js
+@@ -4,7 +4,10 @@
+  * customised, professional card (headline, summary, picture — or the 180 News
+  * logo card when no picture is available).
+  */
+-const CMS = 'https://cms.180news.co.za'
++// The CMS's /api/public is served by the Supabase newsroom-public edge
++// function. Point the server-side resolver at it directly so social preview
++// cards work without depending on the CMS's Vercel deployment.
++const CMS = 'https://javkaoplhtexqslyphqe.supabase.co/functions/v1/newsroom-public'
+ const SITE_NAME = '180news'
+ const DEFAULT_TITLE = '180news — Live South African news headlines'
+ const DEFAULT_DESCRIPTION = 'Live headlines from South African and international newsrooms, on one front page.'
+@@ -54,14 +57,14 @@ async function resolveCard(id, origin) {
+   const cmsId = /^cms-(\d+)$/.exec(id)
+   if (cmsId) {
+     try {
+-      const raw = await cachedJson(`${CMS}/api/public?resource=article&id=${cmsId[1]}`)
++      const raw = await cachedJson(`${CMS}?resource=article&id=${cmsId[1]}`)
+       if (raw && raw.headline) return cardFromCmsArticle(raw)
+     } catch {
+       /* fall through to the other resolvers */
+     }
+   }
+   try {
+-    const list = await cachedJson(`${CMS}/api/public?resource=articles`)
++    const list = await cachedJson(`${CMS}?resource=articles`)
+     if (Array.isArray(list)) {
+       const match = list.find((a) => a.slug === id || `cms-${a.id}` === id)
+       if (match) return cardFromCmsArticle(match)
+diff --git a/package-lock.json b/package-lock.json
+index 6b2fe45..115c610 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1004,9 +1004,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1108,9 +1105,6 @@
+       "cpu": [
+         "arm"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1124,9 +1118,6 @@
+       "cpu": [
+         "arm"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1140,9 +1131,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1156,9 +1144,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1172,9 +1157,6 @@
+       "cpu": [
+         "loong64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1188,9 +1170,6 @@
+       "cpu": [
+         "loong64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1204,9 +1183,6 @@
+       "cpu": [
+         "ppc64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1220,9 +1196,6 @@
+       "cpu": [
+         "ppc64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1236,9 +1209,6 @@
+       "cpu": [
+         "riscv64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1252,9 +1222,6 @@
+       "cpu": [
+         "riscv64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1268,9 +1235,6 @@
+       "cpu": [
+         "s390x"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1284,9 +1248,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1300,9 +1261,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1512,9 +1470,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1531,9 +1486,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1550,9 +1502,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1569,9 +1518,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -3120,9 +3066,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -3143,9 +3086,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -3166,9 +3106,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -3189,9 +3126,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+diff --git a/src/lib/cms.ts b/src/lib/cms.ts
+index 976bba0..a1c4452 100644
+--- a/src/lib/cms.ts
++++ b/src/lib/cms.ts
+@@ -7,7 +7,11 @@
+  */
+ import type { Article } from './news/parse'
+ 
+-export const CMS_BASE = 'https://cms.180news.co.za'
++// The CMS's /api/public endpoint is served by the Supabase newsroom-public
++// edge function (the Vercel serverless function is a fallback). Pointing the
++// news app at the edge function directly avoids a dependency on the CMS's
++// Vercel deployment and works cross-origin with CORS enabled.
++export const CMS_BASE = 'https://javkaoplhtexqslyphqe.supabase.co/functions/v1/newsroom-public'
+ 
+ export const cmsStoryLink = (slug: string): string => `https://180news.co.za/story/${slug}`
+ 
+@@ -129,7 +133,7 @@ async function enrichWithMedia(articles: Article[]): Promise<Article[]> {
+   const details = await Promise.allSettled(
+     needsMedia.map(async (article) => ({
+       id: article.id,
+-      data: (await fetchJson(`${CMS_BASE}/api/public?resource=article&id=${article.id.replace('cms-', '')}`)) as CmsListItem,
++      data: (await fetchJson(`${CMS_BASE}?resource=article&id=${article.id.replace('cms-', '')}`)) as CmsListItem,
+     })),
+   )
+   return articles.map((article) => {
+@@ -145,7 +149,7 @@ async function enrichWithMedia(articles: Article[]): Promise<Article[]> {
+ 
+ export function loadCmsArticles(): Promise<Article[]> {
+   if (cache && Date.now() - cache.at < TTL) return Promise.resolve(cache.articles)
+-  inflight ??= fetchJson(`${CMS_BASE}/api/public?resource=articles`)
++  inflight ??= fetchJson(`${CMS_BASE}?resource=articles`)
+     .then((data) => {
+       if (!Array.isArray(data)) throw new Error('Unexpected CMS response')
+       const mapped = data.map(mapCmsArticle).filter((a): a is Article => a !== null)
+diff --git a/src/lib/comments.ts b/src/lib/comments.ts
+index 5c41a00..fd345d3 100644
+--- a/src/lib/comments.ts
++++ b/src/lib/comments.ts
+@@ -40,7 +40,7 @@ function toReaderComments(raw: unknown): ReaderComment[] {
+ }
+ 
+ export async function fetchComments(cmsId: number): Promise<CommentsState> {
+-  const res = await fetch(`${CMS_BASE}/api/public?resource=comments&id=${cmsId}`, { headers: { Accept: 'application/json' } })
++  const res = await fetch(`${CMS_BASE}?resource=comments&id=${cmsId}`, { headers: { Accept: 'application/json' } })
+   if (!res.ok) throw new Error(`HTTP ${res.status}`)
+   const data = (await res.json()) as Record<string, unknown>
+   return {
+@@ -54,7 +54,7 @@ export async function postComment(
+   name: string,
+   body: string,
+ ): Promise<{ ok: boolean; error?: string }> {
+-  const res = await fetch(`${CMS_BASE}/api/public?resource=comment`, {
++  const res = await fetch(`${CMS_BASE}?resource=comment`, {
+     method: 'POST',
+     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+     body: JSON.stringify({ id: cmsId, name, body }),
+diff --git a/src/lib/providers.tsx b/src/lib/providers.tsx
+index 3b858d9..2e18460 100644
+--- a/src/lib/providers.tsx
++++ b/src/lib/providers.tsx
+@@ -333,7 +333,7 @@ async function fetchCmsJson(url: string): Promise<unknown> {
+ export async function fetchPublishedCmsStory(id: number): Promise<NewsItem | null> {
+   if (!Number.isSafeInteger(id) || id < 1) return null;
+   try {
+-    const raw = await fetchCmsJson(`${CMS}/api/public?resource=article&id=${id}`);
++    const raw = await fetchCmsJson(`${NEWSROOM_PUBLIC_API}?resource=article&id=${id}`);
+     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+     const item = cmsToItem(raw as Record<string, unknown>);
+     return item && cmsNumericId(item.id) === id ? item : null;
+@@ -348,7 +348,7 @@ function dedupeCms(list: NewsItem[]): NewsItem[] {
+   return [...byKey.values()].sort(byPublished);
+ }
+ async function fetchCmsLive(): Promise<NewsItem[]> {
+-  const payload = await fetchCmsJson(`${CMS}/api/public?resource=articles`);
++  const payload = await fetchCmsJson(`${NEWSROOM_PUBLIC_API}?resource=articles`);
+   let raws: Record<string, unknown>[] = [];
+   if (Array.isArray(payload)) raws = payload as Record<string, unknown>[];
+   else {
+@@ -362,7 +362,7 @@ async function fetchCmsLive(): Promise<NewsItem[]> {
+   let list = dedupeCms(raws.map(cmsToItem).filter((x): x is NewsItem => x !== null));
+   const needBody = list.filter((c) => !c.body && cmsNumericId(c.id) !== null).slice(0, 12);
+   if (needBody.length) {
+-    const settled = await Promise.allSettled(needBody.map(async (c) => ({ id: c.id, data: await fetchCmsJson(`${CMS}/api/public?resource=article&id=${cmsNumericId(c.id)}`) })));
++    const settled = await Promise.allSettled(needBody.map(async (c) => ({ id: c.id, data: await fetchCmsJson(`${NEWSROOM_PUBLIC_API}?resource=article&id=${cmsNumericId(c.id)}`) })));
+     list = list.map((c) => {
+       const hit = settled.find((s) => s.status === "fulfilled" && s.value.id === c.id);
+       if (!hit || hit.status !== "fulfilled") return c;
+@@ -374,10 +374,10 @@ async function fetchCmsLive(): Promise<NewsItem[]> {
+ }
+ async function fetchCmsAdsLive(): Promise<{ adsEnabled: boolean; cmsAds: CmsAd[] }> {
+   const [configResult, adsResult] = await Promise.allSettled([
+-    fetchCmsJson(`${CMS}/api/public?resource=config`),
+-    fetchCmsJson(`${CMS}/api/public?resource=ads`),
++    fetchCmsJson(`${NEWSROOM_PUBLIC_API}?resource=config`),
++    fetchCmsJson(`${NEWSROOM_PUBLIC_API}?resource=ads`),
+   ]);
+-  const settingsResult = configResult.status === "rejected" ? await Promise.allSettled([fetchCmsJson(`${CMS}/api/public?resource=settings`)]) : null;
++  const settingsResult = configResult.status === "rejected" ? await Promise.allSettled([fetchCmsJson(`${NEWSROOM_PUBLIC_API}?resource=settings`)]) : null;
+   const configPayload = configResult.status === "fulfilled" ? configResult.value : settingsResult?.[0].status === "fulfilled" ? settingsResult[0].value : null;
+   if (adsResult.status === "rejected" && configPayload === null) throw new Error("CMS adverts unavailable");
+   const adsPayload = adsResult.status === "fulfilled" ? adsResult.value : configPayload;
+@@ -397,7 +397,7 @@ function parseCmsCommentSettings(payload: unknown): CmsCommentSettings | null {
+ async function fetchCmsCommentSettingsLive(): Promise<CmsCommentSettings> {
+   for (const resource of ["config", "settings"]) {
+     try {
+-      const settings = parseCmsCommentSettings(await fetchCmsJson(`${CMS}/api/public?resource=${resource}`));
++      const settings = parseCmsCommentSettings(await fetchCmsJson(`${NEWSROOM_PUBLIC_API}?resource=${resource}`));
+       if (settings) return settings;
+     } catch { /* try the next public settings resource */ }
+   }
+diff --git a/src/pages-news.tsx b/src/pages-news.tsx
+index 571bba7..155c7b3 100644
+--- a/src/pages-news.tsx
++++ b/src/pages-news.tsx
+@@ -232,7 +232,7 @@ function ArticleComments({ item }: { item: NewsItem }) {
+   const load = async (): Promise<{ open: boolean; comments: CmsComment[] }> => {
+     const params = new URLSearchParams({ resource: "comments", key: item.id });
+     if (cmsId !== null) params.set("id", String(cmsId));
+-    const readEndpoint = cmsId !== null ? NEWSROOM_PUBLIC_API : `${CMS}/api/public`;
++    const readEndpoint = NEWSROOM_PUBLIC_API;
+     const r = await fetch(`${readEndpoint}?${params.toString()}`, { headers: { Accept: "application/json" }, cache: "no-store" });
+     if (!r.ok) throw new Error(`HTTP ${r.status}`);
+     const j = await r.json();
+@@ -270,7 +270,7 @@ function ArticleComments({ item }: { item: NewsItem }) {
+         body: b.slice(0, 800),
+         status: "pending",
+       };
+-      const r = await fetch(`${CMS}/api/public?resource=comment`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(payload) });
++      const r = await fetch(`${NEWSROOM_PUBLIC_API}?resource=comment`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(payload) });
+       const j = await r.json().catch(() => null) as Record<string, unknown> | null;
+       if (!r.ok || (j && j.ok === false)) {
+         const fields = j?.fields;
+-- 
+2.39.5
+
