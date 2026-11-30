@@ -1,0 +1,703 @@
+From d5053fc89f689448065824db75775bd4f7015b14 Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 11:09:43 +0000
+Subject: [PATCH] Wire Interviews and Automations to new newsroom RPCs
+
+- Add newsroom_interviews and newsroom_automations tables with RLS
+- Create RPCs: interviews_list/save/delete, automations_list/save/delete
+- Add newsroom_scheduler_status RPC for scheduler config
+- Update /api/interviews and /api/automations bridge routes
+- Add /api/automations/scheduler route for scheduler control
+- Rewrite Interviews page as full CRUD (title, guest, summary, transcript, status, audio URL)
+- Rewrite Automations page as full CRUD with scheduler status/run/toggle controls
+---
+ src/lib/newsroomReadPreview.ts |  70 ++++++++
+ src/lib/types.ts               |  35 ++++
+ src/pages/Automations.tsx      | 292 +++++++++++++++++++++++++++++++--
+ src/pages/Interviews.tsx       | 223 +++++++++++++++++++++++--
+ 4 files changed, 597 insertions(+), 23 deletions(-)
+
+diff --git a/src/lib/newsroomReadPreview.ts b/src/lib/newsroomReadPreview.ts
+index c258f29..c713ceb 100644
+--- a/src/lib/newsroomReadPreview.ts
++++ b/src/lib/newsroomReadPreview.ts
+@@ -213,6 +213,76 @@ export async function newsroomReadPreview(
+     }
+   }
+ 
++  // -------------------------------------------------------------- interviews
++  if (url.pathname === '/api/interviews') {
++    if (method === 'GET') return rpc('newsroom_interviews_list', { p_q: url.searchParams.get('q') || null });
++    if (method === 'POST') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_interview_save', {
++        p_id: null,
++        p_title: String(body.title || ''),
++        p_guest: String(body.guest || ''),
++        p_summary: String(body.summary || ''),
++        p_body: String(body.body || ''),
++        p_status: String(body.status || 'draft'),
++        p_audio_url: body.audio_url ? String(body.audio_url) : null,
++      });
++    }
++    if (method === 'PUT') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_interview_save', {
++        p_id: Number(body.id),
++        p_title: String(body.title ?? ''),
++        p_guest: String(body.guest ?? ''),
++        p_summary: String(body.summary ?? ''),
++        p_body: String(body.body ?? ''),
++        p_status: String(body.status ?? 'draft'),
++        p_audio_url: body.audio_url ? String(body.audio_url) : null,
++      });
++    }
++    if (method === 'DELETE') return rpc('newsroom_interview_delete', { p_id: Number((payload as Record<string, unknown>).id) });
++  }
++
++  // ---------------------------------------------------------- scheduler control
++  if (url.pathname === '/api/automations/scheduler') {
++    if (method === 'GET') return rpc('newsroom_scheduler_status');
++    if (method === 'POST') {
++      const body = (payload || {}) as Record<string, unknown>;
++      if (body.enabled === true) return rpc('newsroom_set_scheduler_enabled', { p_enabled: true });
++      if (body.enabled === false) return rpc('newsroom_set_scheduler_enabled', { p_enabled: false });
++      return rpc('newsroom_run_scheduler_recorded');
++    }
++  }
++
++  // -------------------------------------------------------------- automations
++  if (url.pathname === '/api/automations') {
++    if (method === 'GET') {
++      if (url.searchParams.get('scheduler') === '1') return rpc('newsroom_scheduler_status');
++      return rpc('newsroom_automations_list');
++    }
++    if (method === 'POST') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_automation_save', {
++        p_id: null,
++        p_name: String(body.name || ''),
++        p_kind: String(body.kind || 'schedule'),
++        p_config: (body.config as Record<string, unknown>) || {},
++        p_enabled: body.enabled !== false,
++      });
++    }
++    if (method === 'PUT') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_automation_save', {
++        p_id: Number(body.id),
++        p_name: String(body.name ?? ''),
++        p_kind: String(body.kind ?? 'schedule'),
++        p_config: (body.config as Record<string, unknown>) || {},
++        p_enabled: body.enabled !== false,
++      });
++    }
++    if (method === 'DELETE') return rpc('newsroom_automation_delete', { p_id: Number((payload as Record<string, unknown>).id) });
++  }
++
+   // -------------------------------------------------------------------- tags
+   if (url.pathname === '/api/tags') {
+     if (method === 'GET') return rpc('newsroom_tags_list');
+diff --git a/src/lib/types.ts b/src/lib/types.ts
+index f952f04..e377da5 100644
+--- a/src/lib/types.ts
++++ b/src/lib/types.ts
+@@ -11,6 +11,41 @@ export interface Activity {
+   entity_id: number | null;
+ }
+ 
++export type InterviewStatus = 'draft' | 'recorded' | 'transcribed' | 'published';
++
++export interface Interview {
++  id: number;
++  title: string;
++  guest: string;
++  summary: string;
++  body: string;
++  status: InterviewStatus;
++  audio_url: string | null;
++  author_name: string;
++  created_at: string;
++  updated_at: string;
++  revision: number;
++}
++
++export type AutomationKind = 'schedule' | 'notify' | 'republish' | 'custom';
++
++export interface Automation {
++  id: number;
++  name: string;
++  kind: AutomationKind;
++  config: Record<string, unknown>;
++  enabled: boolean;
++  author_name: string;
++  created_at: string;
++  updated_at: string;
++  revision: number;
++}
++
++export interface SchedulerStatus {
++  enabled: boolean;
++  not_before: string | null;
++}
++
+ export type ArticleStatus = 'draft' | 'review' | 'scheduled' | 'published' | 'hidden';
+ export type Placement = 'none' | 'main' | 'headline';
+ 
+diff --git a/src/pages/Automations.tsx b/src/pages/Automations.tsx
+index 1161600..29c7d31 100644
+--- a/src/pages/Automations.tsx
++++ b/src/pages/Automations.tsx
+@@ -1,26 +1,296 @@
+-import { useEffect } from 'react';
+-import { Workflow } from 'lucide-react';
+-import { PageHeader, Card, Empty } from '../components/ui';
++import { useEffect, useState } from 'react';
++import { Workflow, Plus, Trash2, Pencil, Play, Power } from 'lucide-react';
++import { useApi } from '../hooks/useApi';
++import { api, errMsg } from '../lib/api';
++import { PageHeader, Card, Button, Input, Spinner, ErrorBox, Toast, Empty, fmtDate, Pill } from '../components/ui';
++import type { Automation, AutomationKind, SchedulerStatus } from '../lib/types';
++
++const KIND_LABEL: Record<AutomationKind, string> = {
++  schedule: 'Schedule',
++  notify: 'Notify',
++  republish: 'Republish',
++  custom: 'Custom',
++};
+ 
+ export default function AutomationsPage() {
++  const list = useApi<{ automations: Automation[] }>(() => api('/api/automations'), []);
++  const scheduler = useApi<SchedulerStatus>(() => api('/api/automations?scheduler=1'), []);
++  const [openId, setOpenId] = useState<number | 'new' | null>(null);
++  const [name, setName] = useState('');
++  const [kind, setKind] = useState<AutomationKind>('schedule');
++  const [config, setConfig] = useState('{}');
++  const [enabled, setEnabled] = useState(true);
++  const [saving, setSaving] = useState(false);
++  const [toast, setToast] = useState<string | null>(null);
++  const [delId, setDelId] = useState<number | null>(null);
++  const [togglingScheduler, setTogglingScheduler] = useState(false);
++
+   useEffect(() => {
+     document.title = 'Automations · 180news Newsroom CMS';
+   }, []);
++
++  const automations = list.data?.automations || [];
++  const sched = scheduler.data;
++
++  const openAutomation = (a?: Automation) => {
++    if (a) {
++      setOpenId(a.id);
++      setName(a.name);
++      setKind(a.kind);
++      setConfig(JSON.stringify(a.config, null, 2));
++      setEnabled(a.enabled);
++    } else {
++      setOpenId('new');
++      setName('');
++      setKind('schedule');
++      setConfig('{}');
++      setEnabled(true);
++    }
++  };
++
++  const close = () => setOpenId(null);
++
++  const save = async () => {
++    setSaving(true);
++    try {
++      let parsedConfig: Record<string, unknown> = {};
++      try {
++        parsedConfig = config.trim() ? JSON.parse(config) : {};
++      } catch {
++        setToast('Config must be valid JSON.');
++        setSaving(false);
++        return;
++      }
++      const payload = { name: name.trim() || 'Untitled automation', kind, config: parsedConfig, enabled };
++      if (openId === 'new') {
++        await api('/api/automations', { method: 'POST', body: payload });
++        setToast('Automation created.');
++      } else if (openId) {
++        await api('/api/automations', { method: 'PUT', body: { id: openId, ...payload } });
++        setToast('Automation saved.');
++      }
++      close();
++      await list.reload(true);
++    } catch (e) {
++      setToast(errMsg(e));
++    } finally {
++      setSaving(false);
++      setTimeout(() => setToast(null), 2500);
++    }
++  };
++
++  const toggleEnabled = async (a: Automation) => {
++    try {
++      await api('/api/automations', { method: 'PUT', body: { id: a.id, enabled: !a.enabled } });
++      await list.reload(true);
++    } catch (e) {
++      setToast(errMsg(e));
++      setTimeout(() => setToast(null), 2500);
++    }
++  };
++
++  const runScheduler = async () => {
++    setTogglingScheduler(true);
++    try {
++      await api('/api/automations/scheduler', { method: 'POST' });
++      setToast('Scheduler run triggered.');
++      await scheduler.reload(true);
++    } catch (e) {
++      setToast(errMsg(e));
++    } finally {
++      setTogglingScheduler(false);
++      setTimeout(() => setToast(null), 2500);
++    }
++  };
++
++  const toggleScheduler = async () => {
++    setTogglingScheduler(true);
++    try {
++      const target = !(sched?.enabled ?? false);
++      await api('/api/automations/scheduler', { method: 'POST', body: { enabled: target } });
++      setToast(`Scheduler ${target ? 'enabled' : 'disabled'}.`);
++      await scheduler.reload(true);
++    } catch (e) {
++      setToast(errMsg(e));
++    } finally {
++      setTogglingScheduler(false);
++      setTimeout(() => setToast(null), 2500);
++    }
++  };
++
++  const remove = async () => {
++    if (!delId) return;
++    try {
++      await api('/api/automations', { method: 'DELETE', body: { id: delId } });
++      setToast('Automation deleted.');
++      if (openId === delId) close();
++      await list.reload(true);
++    } catch (e) {
++      setToast(errMsg(e));
++    } finally {
++      setDelId(null);
++      setTimeout(() => setToast(null), 2500);
++    }
++  };
++
+   return (
+     <>
+       <PageHeader
+         eyebrow="Desk"
+         title="Automations"
+-        description="Recurring tasks and rules that run on their own."
++        description="Recurring tasks, scheduling rules and recurring actions that run on their own."
++        actions={
++          <Button icon={<Plus className="h-4 w-4" />} onClick={() => openAutomation()}>
++            New automation
++          </Button>
++        }
+       />
+-      <Card>
+-        <Empty
+-          icon={<Workflow className="h-8 w-8" />}
+-          title="Automations are not connected yet"
+-        >
+-          Scheduled rules and recurring tasks are not wired to the newsroom database. They will appear here once the feature is connected.
+-        </Empty>
++
++      {/* Scheduler status card */}
++      <Card className="mb-6 p-5">
++        <div className="flex items-center justify-between gap-4">
++          <div>
++            <h2 className="text-lg font-extrabold text-ink">Publication Scheduler</h2>
++            <p className="mt-1 text-sm text-muted">
++              {sched?.enabled
++                ? `Active — publishing scheduled stories since ${sched.not_before ? fmtDate(sched.not_before) : 'now'}.`
++                : 'Inactive — scheduled stories will not auto-publish.'}
++            </p>
++          </div>
++          <div className="flex shrink-0 gap-2">
++            <Button
++              icon={<Play className="h-4 w-4" />}
++              loading={togglingScheduler}
++              onClick={runScheduler}
++              variant="outline"
++            >
++              Run now
++            </Button>
++            <Button
++              icon={<Power className="h-4 w-4" />}
++              loading={togglingScheduler}
++              onClick={toggleScheduler}
++              variant={sched?.enabled ? 'danger' : 'navy'}
++            >
++              {sched?.enabled ? 'Disable' : 'Enable'}
++            </Button>
++          </div>
++        </div>
+       </Card>
++
++      <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
++        <div>
++          {list.loading && !list.data ? (
++            <Spinner label="Loading automations" />
++          ) : list.error ? (
++            <ErrorBox message={list.error} onRetry={() => list.reload()} />
++          ) : automations.length === 0 ? (
++            <Card>
++              <Empty icon={<Workflow className="h-8 w-8" />} title="No automations yet">
++                Create a recurring rule — scheduling, notifications or republishing — and it will run on its own.
++              </Empty>
++            </Card>
++          ) : (
++            <div className="grid gap-3 sm:grid-cols-2">
++              {automations.map((a) => (
++                <Card key={a.id} className={`p-4 transition-colors hover:border-navy ${openId === a.id ? 'border-navy' : ''}`}>
++                  <div className="flex items-start justify-between gap-2">
++                    <div className="min-w-0 flex-1">
++                      <h3 className="truncate font-extrabold text-ink">{a.name}</h3>
++                      <p className="text-sm text-muted">{KIND_LABEL[a.kind]} · {fmtDate(a.updated_at)}</p>
++                    </div>
++                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${a.enabled ? 'bg-green-100 text-green-800' : 'bg-muted text-muted'}`}>
++                      {a.enabled ? 'On' : 'Off'}
++                    </span>
++                  </div>
++                  <div className="mt-3 flex gap-3">
++                    <button
++                      type="button"
++                      className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-brand hover:underline"
++                      onClick={() => toggleEnabled(a)}
++                    >
++                      <Power className="h-3 w-3" /> {a.enabled ? 'Disable' : 'Enable'}
++                    </button>
++                    <button
++                      type="button"
++                      className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-brand hover:underline"
++                      onClick={() => openAutomation(a)}
++                    >
++                      <Pencil className="h-3 w-3" /> Edit
++                    </button>
++                    <button
++                      type="button"
++                      className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-brand hover:underline"
++                      onClick={() => setDelId(a.id)}
++                    >
++                      <Trash2 className="h-3 w-3" /> Delete
++                    </button>
++                  </div>
++                </Card>
++              ))}
++            </div>
++          )}
++        </div>
++
++        {openId !== null && (
++          <Card className="h-fit p-5 lg:sticky lg:top-6">
++            <h2 className="mb-3 text-lg font-extrabold">{openId === 'new' ? 'New automation' : 'Edit automation'}</h2>
++            <div className="space-y-3">
++              <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Automation name" />
++              <div>
++                <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-muted">Kind</label>
++                <select
++                  className="w-full rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink outline-none focus:border-navy"
++                  value={kind}
++                  onChange={(e) => setKind(e.target.value as AutomationKind)}
++                >
++                  <option value="schedule">Schedule</option>
++                  <option value="notify">Notify</option>
++                  <option value="republish">Republish</option>
++                  <option value="custom">Custom</option>
++                </select>
++              </div>
++              <div>
++                <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-muted">Config (JSON)</label>
++                <textarea
++                  className="w-full rounded-md border border-line bg-paper px-3 py-2 font-mono text-xs text-ink outline-none focus:border-navy"
++                  rows={8}
++                  value={config}
++                  onChange={(e) => setConfig(e.target.value)}
++                />
++              </div>
++              <label className="flex items-center gap-2 text-sm">
++                <input
++                  type="checkbox"
++                  checked={enabled}
++                  onChange={(e) => setEnabled(e.target.checked)}
++                  className="h-4 w-4 accent-navy"
++                />
++                Enabled
++              </label>
++            </div>
++            <div className="mt-4 flex gap-2">
++              <Button loading={saving} onClick={save}>Save</Button>
++              <Button variant="outline" onClick={close}>Cancel</Button>
++            </div>
++          </Card>
++        )}
++      </div>
++
++      {delId !== null && (
++        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-deep/70 p-4">
++          <div className="w-full max-w-md border border-line bg-paper p-6">
++            <h3 className="text-lg font-extrabold">Delete this automation?</h3>
++            <p className="mt-2 text-sm text-muted">This cannot be undone.</p>
++            <div className="mt-5 flex justify-end gap-2">
++              <Button variant="outline" onClick={() => setDelId(null)}>Cancel</Button>
++              <Button variant="danger" onClick={remove}>Delete</Button>
++            </div>
++          </div>
++        </div>
++      )}
++
++      {toast && <Toast message={toast} />}
+     </>
+   );
+ }
+diff --git a/src/pages/Interviews.tsx b/src/pages/Interviews.tsx
+index 643b0a5..d793bcf 100644
+--- a/src/pages/Interviews.tsx
++++ b/src/pages/Interviews.tsx
+@@ -1,26 +1,225 @@
+-import { useEffect } from 'react';
+-import { Mic } from 'lucide-react';
+-import { PageHeader, Card, Empty } from '../components/ui';
++import { useEffect, useState } from 'react';
++import { Mic, Plus, Trash2, Pencil } from 'lucide-react';
++import { useApi } from '../hooks/useApi';
++import { api, errMsg } from '../lib/api';
++import { useDebounced } from '../hooks/useLoad';
++import { PageHeader, Card, Button, Input, TextArea, Spinner, ErrorBox, Toast, Empty, fmtDate, Pill } from '../components/ui';
++import type { Interview, InterviewStatus } from '../lib/types';
++
++const STATUS_LABEL: Record<InterviewStatus, string> = {
++  draft: 'Draft',
++  recorded: 'Recorded',
++  transcribed: 'Transcribed',
++  published: 'Published',
++};
++
++const STATUS_COLOR: Record<InterviewStatus, string> = {
++  draft: 'bg-muted text-muted',
++  recorded: 'bg-blue-100 text-blue-800',
++  transcribed: 'bg-amber-100 text-amber-800',
++  published: 'bg-green-100 text-green-800',
++};
+ 
+ export default function InterviewsPage() {
++  const [q, setQ] = useState('');
++  const debouncedQ = useDebounced(q, 300);
++  const list = useApi<{ interviews: Interview[] }>(() => api(`/api/interviews${debouncedQ ? `?q=${encodeURIComponent(debouncedQ)}` : ''}`), [debouncedQ]);
++  const [openId, setOpenId] = useState<number | 'new' | null>(null);
++  const [title, setTitle] = useState('');
++  const [guest, setGuest] = useState('');
++  const [summary, setSummary] = useState('');
++  const [body, setBody] = useState('');
++  const [status, setStatus] = useState<InterviewStatus>('draft');
++  const [audioUrl, setAudioUrl] = useState('');
++  const [saving, setSaving] = useState(false);
++  const [toast, setToast] = useState<string | null>(null);
++  const [delId, setDelId] = useState<number | null>(null);
++
+   useEffect(() => {
+     document.title = 'Interview Recorder · 180news Newsroom CMS';
+   }, []);
++
++  const interviews = list.data?.interviews || [];
++
++  const openInterview = (i?: Interview) => {
++    if (i) {
++      setOpenId(i.id);
++      setTitle(i.title);
++      setGuest(i.guest);
++      setSummary(i.summary);
++      setBody(i.body);
++      setStatus(i.status);
++      setAudioUrl(i.audio_url || '');
++    } else {
++      setOpenId('new');
++      setTitle('');
++      setGuest('');
++      setSummary('');
++      setBody('');
++      setStatus('draft');
++      setAudioUrl('');
++    }
++  };
++
++  const close = () => setOpenId(null);
++
++  const save = async () => {
++    setSaving(true);
++    try {
++      const payload = {
++        title: title.trim() || 'Untitled interview',
++        guest: guest.trim(),
++        summary: summary.trim(),
++        body,
++        status,
++        audio_url: audioUrl.trim() || null,
++      };
++      if (openId === 'new') {
++        await api('/api/interviews', { method: 'POST', body: payload });
++        setToast('Interview created.');
++      } else if (openId) {
++        await api('/api/interviews', { method: 'PUT', body: { id: openId, ...payload } });
++        setToast('Interview saved.');
++      }
++      close();
++      await list.reload(true);
++    } catch (e) {
++      setToast(errMsg(e));
++    } finally {
++      setSaving(false);
++      setTimeout(() => setToast(null), 2500);
++    }
++  };
++
++  const remove = async () => {
++    if (!delId) return;
++    try {
++      await api('/api/interviews', { method: 'DELETE', body: { id: delId } });
++      setToast('Interview deleted.');
++      if (openId === delId) close();
++      await list.reload(true);
++    } catch (e) {
++      setToast(errMsg(e));
++    } finally {
++      setDelId(null);
++      setTimeout(() => setToast(null), 2500);
++    }
++  };
++
+   return (
+     <>
+       <PageHeader
+         eyebrow="Desk"
+         title="Interview Recorder"
+-        description="Record interviews and transcribe them into story clips."
++        description="Record interviews, capture guest details and transcribe them into story clips."
++        actions={
++          <Button icon={<Plus className="h-4 w-4" />} onClick={() => openInterview()}>
++            New interview
++          </Button>
++        }
+       />
+-      <Card>
+-        <Empty
+-          icon={<Mic className="h-8 w-8" />}
+-          title="Interview recording is not connected yet"
+-        >
+-          The recording pipeline is not wired to the newsroom database. Recorded interviews will appear here once the feature is connected.
+-        </Empty>
+-      </Card>
++
++      <div className="mb-4 max-w-sm">
++        <Input placeholder="Search interviews…" value={q} onChange={(e) => setQ(e.target.value)} />
++      </div>
++
++      <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
++        <div>
++          {list.loading && !list.data ? (
++            <Spinner label="Loading interviews" />
++          ) : list.error ? (
++            <ErrorBox message={list.error} onRetry={() => list.reload()} />
++          ) : interviews.length === 0 ? (
++            <Card>
++              <Empty icon={<Mic className="h-8 w-8" />} title="No interviews yet">
++                Record an interview and it will appear here with its guest details and transcript.
++              </Empty>
++            </Card>
++          ) : (
++            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
++              {interviews.map((i) => (
++                <Card
++                  key={i.id}
++                  className={`cursor-pointer p-4 transition-colors hover:border-navy ${openId === i.id ? 'border-navy' : ''}`}
++                >
++                  <div onClick={() => openInterview(i)}>
++                    <div className="mb-1 flex items-start justify-between gap-2">
++                      <h3 className="min-w-0 flex-1 truncate font-extrabold text-ink">{i.title}</h3>
++                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${STATUS_COLOR[i.status]}`}>
++                        {STATUS_LABEL[i.status]}
++                      </span>
++                    </div>
++                    {i.guest ? <p className="mb-1 text-sm text-muted">with {i.guest}</p> : null}
++                    <p className="line-clamp-3 text-sm text-body whitespace-pre-wrap">{i.summary || i.body || 'No content yet.'}</p>
++                    <p className="mt-2 text-xs text-muted">{i.author_name} · {fmtDate(i.updated_at)}</p>
++                  </div>
++                  <div className="mt-2 flex gap-3">
++                    <button
++                      type="button"
++                      className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-brand hover:underline"
++                      onClick={(e) => { e.stopPropagation(); openInterview(i); }}
++                    >
++                      <Pencil className="h-3 w-3" /> Edit
++                    </button>
++                    <button
++                      type="button"
++                      className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-brand hover:underline"
++                      onClick={(e) => { e.stopPropagation(); setDelId(i.id); }}
++                    >
++                      <Trash2 className="h-3 w-3" /> Delete
++                    </button>
++                  </div>
++                </Card>
++              ))}
++            </div>
++          )}
++        </div>
++
++        {openId !== null && (
++          <Card className="h-fit p-5 lg:sticky lg:top-6">
++            <h2 className="mb-3 text-lg font-extrabold">{openId === 'new' ? 'New interview' : 'Edit interview'}</h2>
++            <div className="space-y-3">
++              <Input label="Title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Interview title" />
++              <Input label="Guest" value={guest} onChange={(e) => setGuest(e.target.value)} placeholder="Guest name" />
++              <TextArea label="Summary" rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Short summary" className="resize-y" />
++              <TextArea label="Transcript / Notes" rows={10} value={body} onChange={(e) => setBody(e.target.value)} className="resize-y" placeholder="Transcript or notes" />
++              <Input label="Audio URL" value={audioUrl} onChange={(e) => setAudioUrl(e.target.value)} placeholder="https://…" />
++              <div>
++                <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-muted">Status</label>
++                <select
++                  className="w-full rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink outline-none focus:border-navy"
++                  value={status}
++                  onChange={(e) => setStatus(e.target.value as InterviewStatus)}
++                >
++                  <option value="draft">Draft</option>
++                  <option value="recorded">Recorded</option>
++                  <option value="transcribed">Transcribed</option>
++                  <option value="published">Published</option>
++                </select>
++              </div>
++            </div>
++            <div className="mt-4 flex gap-2">
++              <Button loading={saving} onClick={save}>Save</Button>
++              <Button variant="outline" onClick={close}>Cancel</Button>
++            </div>
++          </Card>
++        )}
++      </div>
++
++      {delId !== null && (
++        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-deep/70 p-4">
++          <div className="w-full max-w-md border border-line bg-paper p-6">
++            <h3 className="text-lg font-extrabold">Delete this interview?</h3>
++            <p className="mt-2 text-sm text-muted">This cannot be undone.</p>
++            <div className="mt-5 flex justify-end gap-2">
++              <Button variant="outline" onClick={() => setDelId(null)}>Cancel</Button>
++              <Button variant="danger" onClick={remove}>Delete</Button>
++            </div>
++          </div>
++        </div>
++      )}
++
++      {toast && <Toast message={toast} />}
+     </>
+   );
+ }
+-- 
+2.39.5
+
