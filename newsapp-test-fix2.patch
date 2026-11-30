@@ -1,0 +1,77 @@
+From 2a41c92e3cea0cc51603e2510e18d3ade12a31b1 Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 11:46:17 +0000
+Subject: [PATCH] Fix test story ID needles to match my-cms 7-digit padded
+ format
+
+The app generates story IDs as my-cmsNNNNNN (7-digit padded, e.g.
+my-cms0000002), but the test was searching for cms-2. Updated all
+test needles and the live-fetch mapping to use the correct format.
+---
+ tests/duplication.test.mjs | 16 ++++++++--------
+ 1 file changed, 8 insertions(+), 8 deletions(-)
+
+diff --git a/tests/duplication.test.mjs b/tests/duplication.test.mjs
+index b76888f..867eb97 100644
+--- a/tests/duplication.test.mjs
++++ b/tests/duplication.test.mjs
+@@ -80,17 +80,17 @@ const run = Promise.all([
+     await withPage({ list: [...PAST, NEW] }, async (page) => {
+       await page.goto(`${BASE}/`, { waitUntil: 'load', timeout: 60000 })
+       await page.waitForTimeout(4000)
+-      await eachStoryAppearsOnce(page, ['cms-2', 'cms-5', 'cms-999'], 'home')
++      await eachStoryAppearsOnce(page, ['my-cms0000002', 'my-cms0000005', 'my-cms0000999'], 'home')
+     })
+   }),
+   test('a newly published article appears exactly once on Latest and its section', async () => {
+     await withPage({ list: [...PAST, NEW] }, async (page) => {
+       await page.goto(`${BASE}/latest`, { waitUntil: 'load', timeout: 60000 })
+       await page.waitForTimeout(4000)
+-      await eachStoryAppearsOnce(page, ['cms-999', 'cms-2'], 'latest')
++      await eachStoryAppearsOnce(page, ['my-cms0000999', 'my-cms0000002'], 'latest')
+       await page.goto(`${BASE}/section/south-africa`, { waitUntil: 'load', timeout: 60000 })
+       await page.waitForTimeout(4000)
+-      await eachStoryAppearsOnce(page, ['cms-999', 'cms-5'], 'section')
++      await eachStoryAppearsOnce(page, ['my-cms0000999', 'my-cms0000005'], 'section')
+     })
+   }),
+   test('a republished story (same slug, new CMS id) appears only once — as the newest version', async () => {
+@@ -98,8 +98,8 @@ const run = Promise.all([
+       await page.goto(`${BASE}/latest`, { waitUntil: 'load', timeout: 60000 })
+       await page.waitForTimeout(4000)
+       const hrefs = await storyHrefs(page)
+-      const oldCount = countOf(hrefs, 'cms-5')
+-      const newCount = countOf(hrefs, 'cms-105')
++      const oldCount = countOf(hrefs, 'my-cms0000005')
++      const newCount = countOf(hrefs, 'my-cms0000105')
+       assert.equal(newCount + oldCount, 1, `re-published story should appear once (old: ${oldCount}, new: ${newCount})`)
+       assert.equal(newCount, 1, 'the newest version should be the one shown')
+     })
+@@ -108,13 +108,13 @@ const run = Promise.all([
+     await withPage({ list: [...PAST] }, async (page) => {
+       await page.goto(`${BASE}/`, { waitUntil: 'load', timeout: 60000 })
+       await page.waitForTimeout(3000)
+-      assert.equal(countOf(await storyHrefs(page), 'cms-999'), 0, 'story must not exist before publication')
++      assert.equal(countOf(await storyHrefs(page), 'my-cms0000999'), 0, 'story must not exist before publication')
+       // the CMS publishes the story; the app re-checks every minute
+       await page.route(CMS_ARTICLES, (route) =>
+         route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([...PAST, NEW]) }),
+       )
+       await page.waitForTimeout(68000)
+-      await eachStoryAppearsOnce(page, ['cms-999'], 'home after poll')
++      await eachStoryAppearsOnce(page, ['my-cms0000999'], 'home after poll')
+     })
+   }),
+   test('all CMS stories from the live newsroom appear exactly once on the live front page', async () => {
+@@ -125,7 +125,7 @@ const run = Promise.all([
+       await page.goto(`${BASE}/`, { waitUntil: 'load', timeout: 60000 })
+       await page.waitForTimeout(12000)
+       const live = await (await fetch('https://javkaoplhtexqslyphqe.supabase.co/functions/v1/newsroom-public?resource=articles')).json()
+-      await eachStoryAppearsOnce(page, live.map((a) => `cms-${a.id}`), 'live home')
++      await eachStoryAppearsOnce(page, live.map((a) => `my-cms${String(a.id).padStart(7, '0')}`), 'live home')
+     } finally {
+       await browser.close()
+     }
+-- 
+2.39.5
+
