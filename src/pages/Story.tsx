@@ -70,6 +70,11 @@ function MediaGallery({ media, position }: { media: NonNullable<Article['media']
   )
 }
 
+/** Return media positioned after a specific paragraph (inline placement). */
+function inlineMediaFor(media: NonNullable<Article['media']>, paraIndex: number): NonNullable<Article['media']> {
+  return media.filter((m) => (m.position ?? 'before') === `inline:${paraIndex}`)
+}
+
 const COMMENT_FIELD = 'w-full border border-ink/35 bg-paper px-3.5 text-base text-ink placeholder:text-muted'
 
 function CommentItem({ comment }: { comment: ReaderComment }) {
@@ -382,7 +387,16 @@ export default function Story() {
                 return (
                   <div className="mt-6 max-w-[64ch] space-y-5 text-[18px] leading-[1.7] text-body">
                     {paras.map((paragraph, index) => (
-                      <p key={index}>{paragraph}</p>
+                      <div key={index}>
+                        <p>{paragraph}</p>
+                        {item.media && inlineMediaFor(item.media, index).length > 0 && (
+                          <div className="mt-6 space-y-6">
+                            {inlineMediaFor(item.media, index).map((m) => (
+                              <MediaFigure key={m.id} media={m} />
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     ))}
                   </div>
                 );

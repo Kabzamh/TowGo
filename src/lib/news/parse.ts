@@ -24,7 +24,7 @@ export interface Article {
     width?: number
     height?: number
     contentType?: string
-    position?: 'before' | 'after'
+    position?: 'before' | 'after' | string
   }[]
   links?: string[]
   tags?: string[]
