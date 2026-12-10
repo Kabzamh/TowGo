@@ -101,24 +101,34 @@ function SplitBlock({ id, block }: { id: string; block: Block }) {
     </section>
   );
 }
-// Sub-sections index — a clickable grid of every news section, so the homepage
-// itself exposes the site's sub-sections (in addition to the global SectionNav).
-function SubSectionsBand() {
+// Sections highlights — a compact digest that highlights the top story of each
+// homepage section, so the page itself surfaces every section's highlight at once.
+function SectionsHighlights({ bySection, layout }: { bySection: Record<string, NewsItem[]>; layout: HomeSectionId[] }) {
   const { sections } = useControl();
-  if (!sections.length) return null;
+  const order = layout.length ? layout : sections.map((s) => s.id);
+  const items = order
+    .map((id) => {
+      const list = bySection[id] ?? [];
+      return list.length ? { id, label: SECTION_MAP[id]?.label ?? id, item: list[0] } : null;
+    })
+    .filter(Boolean) as { id: string; label: string; item: NewsItem }[];
+  if (!items.length) return null;
   return (
-    <section aria-labelledby="home-subsections" className="wrap mt-10 md:mt-12">
-      <div className="mb-4 flex items-end justify-between gap-4">
-        <h2 id="home-subsections" className="text-[21px] font-black uppercase leading-none tracking-[-0.01em] text-ink sm:text-2xl">Sub-sections</h2>
-        <Link to="/latest" className="-my-2 inline-flex min-h-11 shrink-0 items-center gap-1.5 text-sm font-bold text-navy hover:underline">All stories<ChevronRight size={16} strokeWidth={2.5} aria-hidden="true" /></Link>
-      </div>
-      <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-        {sections.map((s) => (
-          <li key={s.id}>
-            <Link to={`/section/${s.id}`} className="group flex h-full items-center justify-between gap-2 rounded-lg border border-line bg-paper px-4 py-3 text-[15px] font-bold text-ink transition-colors hover:border-brand hover:text-brand">
-              <span className="truncate">{s.label}</span>
-              <ChevronRight size={15} strokeWidth={2.5} className="shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-brand" aria-hidden="true" />
-            </Link>
+    <section aria-labelledby="home-sections-highlights" className="wrap mt-10 md:mt-12">
+      <SectionHead id="home-sections-highlights" title="Sections highlights" to="/latest" moreLabel="All stories" />
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {items.map(({ id, label, item }) => (
+          <li key={id}>
+            <article className="group relative flex h-full flex-col rounded-lg border border-line bg-paper p-4 transition-colors hover:border-brand">
+              <span className="mb-2 inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.06em] text-brand">
+                <span className="size-1.5 rounded-full bg-brand" aria-hidden="true" />{label}
+              </span>
+              <h3 className="text-balance text-[15px] font-bold leading-[1.25] text-ink">
+                <Link to={`/story/${item.id}`} className="decoration-brand decoration-2 underline-offset-[3px] after:absolute after:inset-0 after:content-[''] group-hover:underline">{item.title}</Link>
+              </h3>
+              {item.summary && <p className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-muted">{item.summary}</p>}
+              <p className="mt-auto pt-2 text-[11.5px] font-extrabold uppercase tracking-[0.04em] text-muted">{sourceName(item.sourceId)}</p>
+            </article>
           </li>
         ))}
       </ul>
@@ -249,7 +259,7 @@ export function HomePage() {
         </div>
         <div className="lg:col-span-3"><LatestRail items={home.rail} /></div>
       </div>
-      <SubSectionsBand />
+      <SectionsHighlights bySection={bySection} layout={layout} />
       <AdSlot id="home" at="top" className="wrap mt-10 md:mt-12" />
       {layout.map((slug, index) => (
         <Fragment key={slug}>
