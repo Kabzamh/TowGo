@@ -101,33 +101,46 @@ function SplitBlock({ id, block }: { id: string; block: Block }) {
     </section>
   );
 }
-// Sections highlights — a compact digest that highlights the top story of each
-// homepage section, so the page itself surfaces every section's highlight at once.
+// Category highlights — a digest that highlights several top stories per
+// homepage category, so the page surfaces a varied set of highlights grouped by
+// category (not just one story per section).
 function SectionsHighlights({ bySection, layout }: { bySection: Record<string, NewsItem[]>; layout: HomeSectionId[] }) {
   const { sections } = useControl();
   const order = layout.length ? layout : sections.map((s) => s.id);
-  const items = order
+  const categories = order
     .map((id) => {
       const list = bySection[id] ?? [];
-      return list.length ? { id, label: SECTION_MAP[id]?.label ?? id, item: list[0] } : null;
+      return list.length ? { id, label: SECTION_MAP[id]?.label ?? id, stories: list } : null;
     })
-    .filter(Boolean) as { id: string; label: string; item: NewsItem }[];
-  if (!items.length) return null;
+    .filter(Boolean) as { id: string; label: string; stories: NewsItem[] }[];
+  if (!categories.length) return null;
+  const HIGHLIGHT_COUNT = 3;
   return (
-    <section aria-labelledby="home-sections-highlights" className="wrap mt-10 md:mt-12">
-      <SectionHead id="home-sections-highlights" title="Sections highlights" to="/latest" moreLabel="All stories" />
+    <section aria-labelledby="home-category-highlights" className="wrap mt-10 md:mt-12">
+      <SectionHead id="home-category-highlights" title="Category highlights" to="/latest" moreLabel="All stories" />
       <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {items.map(({ id, label, item }) => (
+        {categories.map(({ id, label, stories }) => (
           <li key={id}>
             <article className="group relative flex h-full flex-col rounded-lg border border-line bg-paper p-4 transition-colors hover:border-brand">
-              <span className="mb-2 inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.06em] text-brand">
+              <span className="mb-3 inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.06em] text-brand">
                 <span className="size-1.5 rounded-full bg-brand" aria-hidden="true" />{label}
               </span>
-              <h3 className="text-balance text-[15px] font-bold leading-[1.25] text-ink">
-                <Link to={`/story/${item.id}`} className="decoration-brand decoration-2 underline-offset-[3px] after:absolute after:inset-0 after:content-[''] group-hover:underline">{item.title}</Link>
-              </h3>
-              {item.summary && <p className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-muted">{item.summary}</p>}
-              <p className="mt-auto pt-2 text-[11.5px] font-extrabold uppercase tracking-[0.04em] text-muted">{sourceName(item.sourceId)}</p>
+              <ol className="flex flex-1 flex-col gap-2.5">
+                {stories.slice(0, HIGHLIGHT_COUNT).map((it, i) => (
+                  <li key={it.id} className="flex gap-2">
+                    <span className="mt-0.5 text-[11px] font-black tabular-nums text-muted" aria-hidden="true">{i + 1}</span>
+                    <div className="min-w-0">
+                      <h3 className="text-[13.5px] font-bold leading-snug text-balance text-ink">
+                        <Link to={`/story/${it.id}`} className="decoration-brand decoration-1 underline-offset-[2px] hover:underline">{it.title}</Link>
+                      </h3>
+                      <p className="text-[11px] font-extrabold uppercase tracking-[0.04em] text-muted">{sourceName(it.sourceId)}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <Link to={`/section/${id}`} className="mt-3 inline-flex items-center gap-1 text-[12px] font-bold text-navy hover:underline">
+                More {label}<ChevronRight size={13} strokeWidth={2.5} aria-hidden="true" />
+              </Link>
             </article>
           </li>
         ))}
