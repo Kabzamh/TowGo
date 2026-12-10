@@ -90,16 +90,15 @@ async function fetchArticles() {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     let resp;
-    try {
-      resp = await fetch(endpoint, { headers: SUPABASE_HEADERS, signal: controller.signal });
-    } finally {
-      clearTimeout(timer);
-    }
+    resp = await fetch(endpoint, { headers: SUPABASE_HEADERS, signal: controller.signal });
     if (!resp.ok) {
+      clearTimeout(timer);
       console.error("Supabase returned " + resp.status);
       return cachedArticles ? cachedArticles.data : [];
     }
+    // Timeout covers the body read too, so a stalled response can't hang.
     const rows = await resp.json();
+    clearTimeout(timer);
     const now = Date.now();
     const articles = rows
       .filter((row) => {
