@@ -101,17 +101,6 @@ function SplitBlock({ id, block }: { id: string; block: Block }) {
     </section>
   );
 }
-// Lotto results — always present on the homepage (not gated behind a section
-// block), so the latest winning numbers are visible regardless of layout.
-function LottoSection() {
-  return (
-    <section aria-labelledby="home-lotto" className="wrap mt-12 md:mt-16">
-      <SectionHead id="home-lotto" title="Lotto results" />
-      <div className="max-w-[44rem]"><LottoResults /></div>
-    </section>
-  );
-}
-
 export function HomePage() {
   usePageTitle();
   const { ready, all, bySection, featured, headlines, status } = useNews();
@@ -162,7 +151,7 @@ export function HomePage() {
           <div className="grid items-start gap-x-8 gap-y-8 lg:grid-cols-12">
             <div className="lg:col-span-5"><StoryCard item={business.feature[0]} size="lg" summary /></div>
             <ul className="divide-y divide-line lg:col-span-4">{business.rest.map((i) => <li key={i.id} className="py-3.5 first:pt-0"><TextCard item={i} /></li>)}</ul>
-            <div className="lg:col-span-3"><RandWatch /></div>
+            <div className="space-y-8 lg:col-span-3"><RandWatch /><LottoResults /></div>
           </div>
         </section>
       )),
@@ -236,7 +225,6 @@ export function HomePage() {
         </Fragment>
       ))}
       {layout.length === 0 && <AdSlot id="home" at="middle" className="wrap mt-12 md:mt-16" />}
-      <LottoSection />
       <AdSlot id="home" at="bottom" className="wrap mt-12 md:mt-16" />
     </div>
   );
