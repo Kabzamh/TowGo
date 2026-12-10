@@ -2,7 +2,7 @@ import { Fragment, useMemo, type ReactNode } from "react";
 import { useHomepageLayout, type HomeSectionId } from "./lib/homepageLayout";
 import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
-import { useControl, useNews, usePageTitle } from "./lib/providers";
+import { useNews, usePageTitle } from "./lib/providers";
 import { SECTION_MAP, interleave, relTime, sourceName, timeHM, dateTimeSAST, type NewsItem } from "./lib/data";
 import { AdSlot, FeedsDown, HomeSkeleton, IecSummary, LeadCard, LottoResults, RandWatch, RowCard, SectionHead, StoryCard, TextCard } from "./components";
 
@@ -98,53 +98,6 @@ function SplitBlock({ id, block }: { id: string; block: Block }) {
       <SectionHead id={head.id} title={head.title} to={head.to} moreLabel={head.moreLabel} />
       {block.feature[0] && <div><StoryCard item={block.feature[0]} size="lg" summary /></div>}
       <ul className="mt-5 divide-y divide-line border-t border-line">{block.rest.map((i) => <li key={i.id} className="py-3.5"><TextCard item={i} /></li>)}</ul>
-    </section>
-  );
-}
-// Category highlights — a digest that highlights several top stories per
-// homepage category, so the page surfaces a varied set of highlights grouped by
-// category (not just one story per section).
-function SectionsHighlights({ bySection, layout }: { bySection: Record<string, NewsItem[]>; layout: HomeSectionId[] }) {
-  const { sections } = useControl();
-  const order = layout.length ? layout : sections.map((s) => s.id);
-  const categories = order
-    .map((id) => {
-      const list = bySection[id] ?? [];
-      return list.length ? { id, label: SECTION_MAP[id]?.label ?? id, stories: list } : null;
-    })
-    .filter(Boolean) as { id: string; label: string; stories: NewsItem[] }[];
-  if (!categories.length) return null;
-  const HIGHLIGHT_COUNT = 3;
-  return (
-    <section aria-labelledby="home-category-highlights" className="wrap mt-10 md:mt-12">
-      <SectionHead id="home-category-highlights" title="Category highlights" to="/latest" moreLabel="All stories" />
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {categories.map(({ id, label, stories }) => (
-          <li key={id}>
-            <article className="group relative flex h-full flex-col rounded-lg border border-line bg-paper p-4 transition-colors hover:border-brand">
-              <span className="mb-3 inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.06em] text-brand">
-                <span className="size-1.5 rounded-full bg-brand" aria-hidden="true" />{label}
-              </span>
-              <ol className="flex flex-1 flex-col gap-2.5">
-                {stories.slice(0, HIGHLIGHT_COUNT).map((it, i) => (
-                  <li key={it.id} className="flex gap-2">
-                    <span className="mt-0.5 text-[11px] font-black tabular-nums text-muted" aria-hidden="true">{i + 1}</span>
-                    <div className="min-w-0">
-                      <h3 className="text-[13.5px] font-bold leading-snug text-balance text-ink">
-                        <Link to={`/story/${it.id}`} className="decoration-brand decoration-1 underline-offset-[2px] hover:underline">{it.title}</Link>
-                      </h3>
-                      <p className="text-[11px] font-extrabold uppercase tracking-[0.04em] text-muted">{sourceName(it.sourceId)}</p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-              <Link to={`/section/${id}`} className="mt-3 inline-flex items-center gap-1 text-[12px] font-bold text-navy hover:underline">
-                More {label}<ChevronRight size={13} strokeWidth={2.5} aria-hidden="true" />
-              </Link>
-            </article>
-          </li>
-        ))}
-      </ul>
     </section>
   );
 }
@@ -272,7 +225,6 @@ export function HomePage() {
         </div>
         <div className="lg:col-span-3"><LatestRail items={home.rail} /></div>
       </div>
-      <SectionsHighlights bySection={bySection} layout={layout} />
       <AdSlot id="home" at="top" className="wrap mt-10 md:mt-12" />
       {layout.map((slug, index) => (
         <Fragment key={slug}>
