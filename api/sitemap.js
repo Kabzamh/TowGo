@@ -9,9 +9,19 @@
  */
 
 const SITE = "https://180news.co.za";
-// Newsroom data now comes from our own Vercel route, which talks to Supabase
-// REST directly (the Supabase edge function endpoint stopped responding).
-const CMS_API = "/api/newsroom";
+// Newsroom data: call Supabase REST directly (the Supabase edge function
+// endpoint stopped responding, and a serverless function fetching its own
+// deployment URL can hang, so we go straight to Supabase here too).
+const SUPABASE_URL = (process.env.SUPABASE_URL || "https://javkaoplhtexqslyphqe.supabase.co").replace(/\/+$/, "");
+const SERVICE_ROLE_KEY =
+  process.env.NEWSROOM_SERVICE_ROLE_KEY ||
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  "eyJhbGciOiJIUzI1NiIsR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imphdmthb3BsaHRleHFzbHlwaHFlIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5MDE1NjA1MiwiZXhwIjoyMTA1NzMyMDUyfQ.iBzcs7xLIc5758dbEVRhyUnZeKXTArMDnjtVdNz-Lo8";
+const SUPABASE_HEADERS = {
+  apikey: SERVICE_ROLE_KEY,
+  Authorization: "Bearer " + SERVICE_ROLE_KEY,
+  "Content-Type": "application/json",
+};
 
 const STATIC_PAGES = [
   { loc: SITE + "/", changefreq: "hourly", priority: "1.0" },
@@ -65,29 +75,36 @@ function extractArticles(json) {
   return [];
 }
 
-async function fetchArticles(origin) {
+async function fetchArticles() {
   if (cachedArticles && Date.now() - cachedArticles.at < TTL) {
     return cachedArticles.data;
   }
   try {
-    // Try the resource/action endpoint first, then fallback to plain list
-    let resp = await fetch(origin + CMS_API + "?resource=stories&action=list&limit=500", {
-      headers: { Accept: "application/json" },
-    });
-
+    // Fetch published articles straight from Supabase REST.
+    const endpoint = new URL(SUPABASE_URL + "/rest/v1/newsroom_articles");
+    endpoint.searchParams.set("select", "id,data");
+    endpoint.searchParams.set("limit", "1000");
+    const resp = await fetch(endpoint, { headers: SUPABASE_HEADERS });
     if (!resp.ok) {
-      resp = await fetch(origin + CMS_API, {
-        headers: { Accept: "application/json" },
-      });
-    }
-
-    if (!resp.ok) {
-      console.error("CMS API returned " + resp.status);
+      console.error("Supabase returned " + resp.status);
       return cachedArticles ? cachedArticles.data : [];
     }
-
-    const json = await resp.json();
-    const articles = extractArticles(json);
+    const rows = await resp.json();
+    const now = Date.now();
+    const articles = rows
+      .filter((row) => {
+        const d = row.data;
+        if (!d || d.status !== "published") return false;
+        if (!d.publish_at) return true;
+        const at = Date.parse(String(d.publish_at));
+        return Number.isFinite(at) && at <= now;
+      })
+      .map((row) => ({
+        id: row.id,
+        title: row.data.headline || "Story",
+        published_at: row.data.publish_at || row.data.created_at || null,
+      }))
+      .sort((a, b) => (Date.parse(String(b.published_at || "")) || 0) - (Date.parse(String(a.published_at || "")) || 0));
 
     cachedArticles = { at: Date.now(), data: articles };
     return articles;
@@ -124,10 +141,9 @@ export default async function handler(req) {
   // Both /sitemap.xml and /news-sitemap.xml are rewritten to /api/sitemap.
   // Use the ?type= query param to distinguish which one was requested.
   const type = url.searchParams.get("type");
-  const origin = `${req.headers["x-forwarded-proto"] || "https"}://${req.headers["x-forwarded-host"] || req.headers.host}`;
 
   if (type === "news") {
-    const articles = await fetchArticles(origin);
+    const articles = await fetchArticles();
     return new Response(buildNewsSitemap(articles), {
       status: 200,
       headers: {
@@ -138,7 +154,7 @@ export default async function handler(req) {
   }
 
   if (type === "sitemap" || url.pathname === "/sitemap.xml" || url.pathname === "/news-sitemap.xml" || url.pathname === "/api/sitemap") {
-    const articles = await fetchArticles(origin);
+    const articles = await fetchArticles();
     const pages = STATIC_PAGES.slice();
     for (const a of articles) {
       pages.push({ loc: SITE + "/story/" + a.id, changefreq: "daily", priority: "0.7" });
