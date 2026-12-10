@@ -323,8 +323,10 @@ let cmsCache: (CmsSyncResult & { cachedAt: number }) | null = null; let cmsPromi
 async function fetchCmsJson(url: string): Promise<unknown> {
   const requested = new URL(url);
   const isCmsUrl = requested.origin === CMS && requested.pathname === "/api/public";
-  const isEdgeUrl = requested.origin === "https://javkaoplhtexqslyphqe.supabase.co" && requested.pathname === "/functions/v1/newsroom-public";
-  if (!isCmsUrl && !isEdgeUrl) throw new Error("Invalid newsroom URL");
+  const isNewsroom =
+    requested.pathname === "/functions/v1/newsroom-public" ||
+    requested.pathname === "/api/newsroom";
+  if (!isCmsUrl && !isNewsroom) throw new Error("Invalid newsroom URL");
   const endpoint = isCmsUrl ? new URL(NEWSROOM_PUBLIC_API) : requested;
   if (isCmsUrl) endpoint.search = requested.search;
   const r = await fetch(endpoint, { headers: { Accept: "application/json" }, cache: "no-store" });

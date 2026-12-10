@@ -9,7 +9,9 @@
  */
 
 const SITE = "https://180news.co.za";
-const CMS_API = "https://javkaoplhtexqslyphqe.supabase.co/functions/v1/newsroom-public";
+// Newsroom data now comes from our own Vercel route, which talks to Supabase
+// REST directly (the Supabase edge function endpoint stopped responding).
+const CMS_API = "/api/newsroom";
 
 const STATIC_PAGES = [
   { loc: SITE + "/", changefreq: "hourly", priority: "1.0" },
@@ -63,18 +65,18 @@ function extractArticles(json) {
   return [];
 }
 
-async function fetchArticles() {
+async function fetchArticles(origin) {
   if (cachedArticles && Date.now() - cachedArticles.at < TTL) {
     return cachedArticles.data;
   }
   try {
     // Try the resource/action endpoint first, then fallback to plain list
-    let resp = await fetch(CMS_API + "?resource=stories&action=list&limit=500", {
+    let resp = await fetch(origin + CMS_API + "?resource=stories&action=list&limit=500", {
       headers: { Accept: "application/json" },
     });
 
     if (!resp.ok) {
-      resp = await fetch(CMS_API, {
+      resp = await fetch(origin + CMS_API, {
         headers: { Accept: "application/json" },
       });
     }
@@ -122,9 +124,10 @@ export default async function handler(req) {
   // Both /sitemap.xml and /news-sitemap.xml are rewritten to /api/sitemap.
   // Use the ?type= query param to distinguish which one was requested.
   const type = url.searchParams.get("type");
+  const origin = `${req.headers["x-forwarded-proto"] || "https"}://${req.headers["x-forwarded-host"] || req.headers.host}`;
 
   if (type === "news") {
-    const articles = await fetchArticles();
+    const articles = await fetchArticles(origin);
     return new Response(buildNewsSitemap(articles), {
       status: 200,
       headers: {
@@ -135,7 +138,7 @@ export default async function handler(req) {
   }
 
   if (type === "sitemap" || url.pathname === "/sitemap.xml" || url.pathname === "/news-sitemap.xml" || url.pathname === "/api/sitemap") {
-    const articles = await fetchArticles();
+    const articles = await fetchArticles(origin);
     const pages = STATIC_PAGES.slice();
     for (const a of articles) {
       pages.push({ loc: SITE + "/story/" + a.id, changefreq: "daily", priority: "0.7" });

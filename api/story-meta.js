@@ -4,10 +4,11 @@
  * customised, professional card (headline, summary, picture — or the 180 News
  * logo card when no picture is available).
  */
-// The CMS's /api/public is served by the Supabase newsroom-public edge
-// function. Point the server-side resolver at it directly so social preview
-// cards work without depending on the CMS's Vercel deployment.
-const CMS = 'https://javkaoplhtexqslyphqe.supabase.co/functions/v1/newsroom-public'
+// The CMS's /api/public data is now served by our own Vercel route /api/newsroom,
+// which talks to Supabase REST directly (the Supabase edge function endpoint
+// stopped responding). Point the server-side resolver at it so social preview
+// cards work without depending on the broken edge.
+const CMS = '/api/newsroom'
 const SITE_NAME = '180news'
 const DEFAULT_TITLE = '180news — Live South African news headlines'
 const DEFAULT_DESCRIPTION = 'Live headlines from South African and international newsrooms, on one front page.'
@@ -57,14 +58,14 @@ async function resolveCard(id, origin) {
   const cmsId = /^(?:cms-|my-cms)(\d+)$/.exec(id)
   if (cmsId) {
     try {
-      const raw = await cachedJson(`${CMS}?resource=article&id=${cmsId[1]}`)
+      const raw = await cachedJson(`${origin}${CMS}?resource=article&id=${cmsId[1]}`)
       if (raw && raw.headline) return cardFromCmsArticle(raw)
     } catch {
       /* fall through to the other resolvers */
     }
   }
   try {
-    const list = await cachedJson(`${CMS}?resource=articles`)
+    const list = await cachedJson(`${origin}${CMS}?resource=articles`)
     if (Array.isArray(list)) {
       const match = list.find((a) => a.slug === id || `cms-${a.id}` === id || `my-cms${String(a.id).padStart(7, '0')}` === id)
       if (match) return cardFromCmsArticle(match)

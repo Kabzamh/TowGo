@@ -2,8 +2,10 @@
 export const SITE_NAME = "180news";
 export const ORIGIN = "https://www.180news.co.za";
 export const CMS = "https://cms.180news.co.za";
-// Public, read-only Supabase feed; the CMS origin still serves its image assets.
-export const NEWSROOM_PUBLIC_API = "https://javkaoplhtexqslyphqe.supabase.co/functions/v1/newsroom-public";
+// Public, read-only Supabase feed. Pointed at our own Vercel route (/api/newsroom),
+// which talks to Supabase REST directly — the Supabase edge function's serving
+// endpoint stopped responding, so we bypass it.
+export const NEWSROOM_PUBLIC_API = "/api/newsroom";
 
 export type SectionDef = { id: string; label: string };
 export const SECTIONS: SectionDef[] = [
