@@ -2,7 +2,7 @@ import { Fragment, useMemo, type ReactNode } from "react";
 import { useHomepageLayout, type HomeSectionId } from "./lib/homepageLayout";
 import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
-import { useNews, usePageTitle } from "./lib/providers";
+import { useControl, useNews, usePageTitle } from "./lib/providers";
 import { SECTION_MAP, interleave, relTime, sourceName, timeHM, dateTimeSAST, type NewsItem } from "./lib/data";
 import { AdSlot, FeedsDown, HomeSkeleton, IecSummary, LeadCard, LottoResults, RandWatch, RowCard, SectionHead, StoryCard, TextCard } from "./components";
 
@@ -101,6 +101,41 @@ function SplitBlock({ id, block }: { id: string; block: Block }) {
     </section>
   );
 }
+// Sub-sections index — a clickable grid of every news section, so the homepage
+// itself exposes the site's sub-sections (in addition to the global SectionNav).
+function SubSectionsBand() {
+  const { sections } = useControl();
+  if (!sections.length) return null;
+  return (
+    <section aria-labelledby="home-subsections" className="wrap mt-10 md:mt-12">
+      <div className="mb-4 flex items-end justify-between gap-4">
+        <h2 id="home-subsections" className="text-[21px] font-black uppercase leading-none tracking-[-0.01em] text-ink sm:text-2xl">Sub-sections</h2>
+        <Link to="/latest" className="-my-2 inline-flex min-h-11 shrink-0 items-center gap-1.5 text-sm font-bold text-navy hover:underline">All stories<ChevronRight size={16} strokeWidth={2.5} aria-hidden="true" /></Link>
+      </div>
+      <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+        {sections.map((s) => (
+          <li key={s.id}>
+            <Link to={`/section/${s.id}`} className="group flex h-full items-center justify-between gap-2 rounded-lg border border-line bg-paper px-4 py-3 text-[15px] font-bold text-ink transition-colors hover:border-brand hover:text-brand">
+              <span className="truncate">{s.label}</span>
+              <ChevronRight size={15} strokeWidth={2.5} className="shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-brand" aria-hidden="true" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+// Lotto results — always present on the homepage (not gated behind a section
+// block), so the latest winning numbers are visible regardless of layout.
+function LottoSection() {
+  return (
+    <section aria-labelledby="home-lotto" className="wrap mt-12 md:mt-16">
+      <SectionHead id="home-lotto" title="Lotto results" />
+      <div className="max-w-[44rem]"><LottoResults /></div>
+    </section>
+  );
+}
+
 export function HomePage() {
   usePageTitle();
   const { ready, all, bySection, featured, headlines, status } = useNews();
@@ -151,7 +186,7 @@ export function HomePage() {
           <div className="grid items-start gap-x-8 gap-y-8 lg:grid-cols-12">
             <div className="lg:col-span-5"><StoryCard item={business.feature[0]} size="lg" summary /></div>
             <ul className="divide-y divide-line lg:col-span-4">{business.rest.map((i) => <li key={i.id} className="py-3.5 first:pt-0"><TextCard item={i} /></li>)}</ul>
-            <div className="space-y-8 lg:col-span-3"><RandWatch /><LottoResults /></div>
+            <div className="lg:col-span-3"><RandWatch /></div>
           </div>
         </section>
       )),
@@ -214,6 +249,7 @@ export function HomePage() {
         </div>
         <div className="lg:col-span-3"><LatestRail items={home.rail} /></div>
       </div>
+      <SubSectionsBand />
       <AdSlot id="home" at="top" className="wrap mt-10 md:mt-12" />
       {layout.map((slug, index) => (
         <Fragment key={slug}>
@@ -225,6 +261,7 @@ export function HomePage() {
         </Fragment>
       ))}
       {layout.length === 0 && <AdSlot id="home" at="middle" className="wrap mt-12 md:mt-16" />}
+      <LottoSection />
       <AdSlot id="home" at="bottom" className="wrap mt-12 md:mt-16" />
     </div>
   );
