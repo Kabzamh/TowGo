@@ -81,10 +81,20 @@ async function fetchArticles() {
   }
   try {
     // Fetch published articles straight from Supabase REST.
+    // AbortController guards against a hanging request: if Supabase is slow
+    // or unreachable, we degrade to the cache/static pages instead of timing
+    // out the whole function (which would surface as a 504 / "Failed to fetch").
     const endpoint = new URL(SUPABASE_URL + "/rest/v1/newsroom_articles");
     endpoint.searchParams.set("select", "id,data");
     endpoint.searchParams.set("limit", "1000");
-    const resp = await fetch(endpoint, { headers: SUPABASE_HEADERS });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    let resp;
+    try {
+      resp = await fetch(endpoint, { headers: SUPABASE_HEADERS, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
     if (!resp.ok) {
       console.error("Supabase returned " + resp.status);
       return cachedArticles ? cachedArticles.data : [];
