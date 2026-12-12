@@ -1,0 +1,1372 @@
+From 6db12d7e90e1328eb3bd71fb6745aa8b1e739bef Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.local>
+Date: Sat, 12 Dec 2026 10:31:18 +0000
+Subject: [PATCH] Connect the desk to the shared Supabase newsroom
+
+Every /api call now runs against the newsroom (newsroomReadPreview) when the
+session is a real Supabase account, and keeps using the browser-local demo
+store otherwise, so the desk still works offline and on local accounts.
+
+- Restore the bridge and its helpers from the pre-migration tree
+  (newsroomReadPreview, newsroomReal, homepageBlocks, newsroomMedia,
+  videoThumb), adapted to this desk: the editor no longer sends a revision, so
+  saves read the current one first; homepage saves drop the display-only
+  story count the RPC rejects; uploads go through the newsroom-media edge
+  function; the settings save returns the whole map the pages expect.
+- newsroomReal carries the project's public URL and publishable browser key
+  as defaults, so no env wiring is required to run.
+- supabase.ts becomes a hybrid: real Supabase sign-in first, the local demo
+  accounts as the offline fallback, one auth object for AuthContext and
+  googleAuth to talk to.
+- api.ts routes by session token: newsroom JWT to the bridge, demo/none to
+  mockApi.
+- Login hint and DEPLOY.md describe the two kinds of account.
+---
+ DEPLOY.md                      |  25 +-
+ src/lib/api.ts                 |  44 +-
+ src/lib/googleAuth.ts          |   5 +-
+ src/lib/homepageBlocks.ts      |  33 ++
+ src/lib/newsroomMedia.ts       |  72 ++++
+ src/lib/newsroomReadPreview.ts | 734 +++++++++++++++++++++++++++++++++
+ src/lib/newsroomReal.ts        |  85 ++++
+ src/lib/supabase.ts            | 109 ++++-
+ src/lib/videoThumb.ts          |  76 ++++
+ src/pages/Login.tsx            |   4 +-
+ 10 files changed, 1158 insertions(+), 29 deletions(-)
+ create mode 100644 src/lib/homepageBlocks.ts
+ create mode 100644 src/lib/newsroomMedia.ts
+ create mode 100644 src/lib/newsroomReadPreview.ts
+ create mode 100644 src/lib/newsroomReal.ts
+ create mode 100644 src/lib/videoThumb.ts
+
+diff --git a/DEPLOY.md b/DEPLOY.md
+index 6718fee..9346c3b 100644
+--- a/DEPLOY.md
++++ b/DEPLOY.md
+@@ -7,6 +7,23 @@ Live probe target: production deploy serves CMS + `/site` news app + `/api/*`.
+ **Sign-in:** `owner@180news.co.za` / `newsroom180`  
+ **Contact email:** `zweli@180news.co.za`
+ 
++## Newsroom sync (wired)
++The desk signs in against the shared Supabase newsroom (project
++`javkaoplhtexqslyphqe`), which is also what the news app reads:
++
++- **Newsroom accounts** (for example `admin@180news.co.za`) sign in to the
++  shared newsroom — every save lands where the public site reads from, with
++  the owner/editor/writer roles enforced by the newsroom itself.
++- **`owner@180news.co.za` / `newsroom180`** remains the browser-local account:
++  when Supabase is unreachable the desk falls back to demo data, so it still
++  works offline.
++- `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` are **optional** — the
++  project's own public URL and publishable browser key are built in
++  (`src/lib/newsroomReal.ts`).
++- The `/site` preview reads published stories, the homepage layout and the
++  adverts from the newsroom edge function, so the front page follows whatever
++  the desk publishes.
++
+ ## Build (must pass before push)
+ ```bash
+ npm ci
+@@ -25,10 +42,10 @@ npm run build    # tsc -b && vite build → dist/
+ ### Environment variables (Production + Preview + Development)
+ | Name | Required | Notes |
+ |------|----------|--------|
+-| `NEXT_PUBLIC_SUPABASE_URL` | **Yes** | Supabase project URL |
+-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | **Yes** | Public anon key |
+-| `VITE_SUPABASE_URL` | **Yes** | Same URL (Vite client) |
+-| `VITE_SUPABASE_ANON_KEY` | **Yes** | Same anon key (Vite client) |
++| `NEXT_PUBLIC_SUPABASE_URL` | Optional | Supabase project URL (built-in default) |
++| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Optional | Public anon key (built-in default) |
++| `VITE_SUPABASE_URL` | Optional | Same URL (Vite client; built-in default) |
++| `VITE_SUPABASE_ANON_KEY` | Optional | Same anon key (Vite client; built-in default) |
+ | `SUPABASE_SERVICE_ROLE_KEY` | **Yes** for admin | Team invite, password reset, elevated API |
+ | `VITE_GOOGLE_CLIENT_ID` | Optional | Google sign-in |
+ | `VITE_GOOGLE_AUTH_PROXY` | Optional | OAuth proxy callback |
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index e47ca96..f9fd924 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -1,5 +1,6 @@
+ import supabase from './supabase';
+ import { mockRequest } from './mockApi';
++import { newsroomReadPreview } from './newsroomReadPreview';
+ 
+ export class ApiError extends Error {
+   status: number;
+@@ -45,23 +46,42 @@ function notifySiteChangedIfNeeded(path: string, method: string) {
+   }
+ }
+ 
+-// Every /api/* call in this app is served from mockApi.ts — a browser-side
+-// stand-in for the Vercel functions in /api that mirrors their routes and
+-// rules against the localStorage-backed store in localStore.ts. See
+-// src/lib/localStore.ts for the seed data and src/lib/mockApi.ts for the
+-// route handlers.
++// Two backends behind one call:
++//
++// - Signed in to the shared newsroom (Supabase): every route is resolved by
++//   newsroomReadPreview against the newsroom RPCs, so what happens on this
++//   desk is what the news app and every other device see. The RPCs enforce
++//   the newsroom role model (owner / editor / writer), so they — not this
++//   client — are the permission boundary.
++// - Otherwise: the browser-local demo store in mockApi.ts, which mirrors the
++//   same routes against localStore.ts, so the desk still works offline and
++//   on accounts that only exist in this browser.
+ export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+-  const { data } = await supabase.auth.getSession();
+-  const token = data.session?.access_token ?? null;
+   const method = opts.method ?? 'GET';
+ 
+-  await new Promise((resolve) => setTimeout(resolve, 90));
++  let token: string | null = null;
++  try {
++    const { data } = await supabase.auth.getSession();
++    token = data.session?.access_token ?? null;
++  } catch {
++    token = null;
++  }
++  const liveNewsroom = !!token && !token.startsWith('demo-token-');
+ 
+   let result: { status: number; body: unknown };
+-  try {
+-    result = await mockRequest(method, path, opts.body, token);
+-  } catch (e) {
+-    throw new ApiError(e instanceof Error ? e.message : 'Something went wrong.', 500);
++  if (liveNewsroom) {
++    try {
++      result = await newsroomReadPreview(method, path, opts.body);
++    } catch (e) {
++      throw new ApiError(e instanceof Error ? e.message : 'The newsroom could not be reached.', 503);
++    }
++  } else {
++    await new Promise((resolve) => setTimeout(resolve, 90));
++    try {
++      result = await mockRequest(method, path, opts.body, token);
++    } catch (e) {
++      throw new ApiError(e instanceof Error ? e.message : 'Something went wrong.', 500);
++    }
+   }
+ 
+   if (result.status < 200 || result.status >= 300) {
+diff --git a/src/lib/googleAuth.ts b/src/lib/googleAuth.ts
+index d5edf1c..ac03d99 100644
+--- a/src/lib/googleAuth.ts
++++ b/src/lib/googleAuth.ts
+@@ -1,12 +1,13 @@
+ import supabase from './supabase';
++import { NEWSROOM_PUBLISHABLE_KEY, NEWSROOM_URL } from './newsroomReal';
+ 
+ const isMobile = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+ 
+ function buildGoogleUrl(appName: string) {
+   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+   const redirectUri = import.meta.env.VITE_GOOGLE_AUTH_PROXY;
+-  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+-  const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
++  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || NEWSROOM_URL;
++  const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || NEWSROOM_PUBLISHABLE_KEY;
+   if (!clientId || !redirectUri) return null;
+   const state = btoa(JSON.stringify({ origin: window.location.origin, appName, supabaseUrl, supabaseAnonKey }));
+   return `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=openid%20email%20profile&prompt=select_account&state=${encodeURIComponent(state)}`;
+diff --git a/src/lib/homepageBlocks.ts b/src/lib/homepageBlocks.ts
+new file mode 100644
+index 0000000..c537ba1
+--- /dev/null
++++ b/src/lib/homepageBlocks.ts
+@@ -0,0 +1,33 @@
++// Pure, read-only mapping used by the staged CMS preview. The public site and
++// settings writes are deliberately not connected by this module.
++type Row = Record<string, unknown>;
++export type HomepageBlock = { id: number; slug: string; label: string; enabled: boolean; categoryEnabled: boolean; count: number };
++
++export function resolveHomepageBlocks(sections: Row[], settings: Row[], articles: Row[], now = Date.now()): HomepageBlock[] {
++  const setting = settings.find(row => row.key === 'homepage');
++  const value = setting?.value;
++  if (value != null && (typeof value !== 'object' || Array.isArray(value))) throw new Error('Invalid homepage settings.');
++  const rawBlocks = (value as Row | undefined)?.blocks;
++  if (rawBlocks != null && !Array.isArray(rawBlocks)) throw new Error('Invalid homepage block list.');
++  const saved = new Map<number, {enabled: boolean; order: number}>();
++  for (const [order, item] of (rawBlocks ?? []).entries()) {
++    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('Invalid homepage block.');
++    const row = item as Row;
++    if (!Number.isSafeInteger(row.id) || Number(row.id) < 1 || (row.enabled != null && typeof row.enabled !== 'boolean') || saved.has(Number(row.id))) throw new Error('Invalid homepage block.');
++    saved.set(Number(row.id), {enabled: row.enabled !== false, order});
++  }
++  const counts = new Map<string, number>();
++  for (const article of articles) {
++    if (article.status !== 'published' || typeof article.section !== 'string') continue;
++    if (article.publish_at) {
++      const at = Date.parse(String(article.publish_at));
++      if (!Number.isFinite(at) || at > now) continue;
++    }
++    counts.set(article.section, (counts.get(article.section) ?? 0) + 1);
++  }
++  return sections.map((section, index) => {
++    if (!Number.isSafeInteger(section.id) || Number(section.id) < 1 || typeof section.slug !== 'string' || typeof section.label !== 'string') throw new Error('Invalid section data.');
++    const id = Number(section.id);
++    return {block: {id, slug: section.slug, label: section.label, enabled: saved.get(id)?.enabled ?? true, categoryEnabled: section.enabled !== false, count: counts.get(section.slug) ?? 0}, order: saved.get(id)?.order ?? Number.MAX_SAFE_INTEGER, sort: typeof section.sort_order === 'number' ? section.sort_order : index, index};
++  }).sort((a,b) => a.order - b.order || a.sort - b.sort || a.index - b.index).map(row => row.block);
++}
+diff --git a/src/lib/newsroomMedia.ts b/src/lib/newsroomMedia.ts
+new file mode 100644
+index 0000000..8ea7f08
+--- /dev/null
++++ b/src/lib/newsroomMedia.ts
+@@ -0,0 +1,72 @@
++/**
++ * Video and audio uploads go through the SECURITY DEFINER newsroom-media edge
++ * function, which authorizes the signed-in session, stores the file in the
++ * public `newsroom-media` Supabase Storage bucket, and registers it in the
++ * `newsroom_media` table via the `newsroom_media_save` RPC.
++ */
++import { NEWSROOM_PUBLISHABLE_KEY, NEWSROOM_URL, newsroomClient } from './newsroomReal';
++import { generateVideoThumb } from './videoThumb';
++import type { MediaAsset } from './types';
++
++const mediaEndpoint = `${NEWSROOM_URL}/functions/v1/newsroom-media`;
++
++/** The desk is wired to the shared newsroom, so uploads go straight to its media bucket. */
++export const mediaUploadsEnabled = () => true;
++
++async function sessionHeaders(): Promise<Record<string, string>> {
++  const { data, error } = await newsroomClient().auth.getSession();
++  if (error || !data.session?.access_token) throw new Error('Sign in again to upload media.');
++  return { Authorization: `Bearer ${data.session.access_token}`, apikey: NEWSROOM_PUBLISHABLE_KEY };
++}
++
++/**
++ * Upload a video or audio file to the newsroom-media edge function.
++ * Returns the registered media asset with its public storage URL.
++ */
++export async function uploadMedia(file: File): Promise<MediaAsset> {
++  if (!mediaUploadsEnabled()) throw new Error('Media uploads are not enabled.');
++  const headers = await sessionHeaders();
++  const formData = new FormData();
++  formData.append('file', file);
++  const res = await fetch(mediaEndpoint, {
++    method: 'POST',
++    headers,
++    body: formData,
++  });
++  if (!res.ok) {
++    const body = await res.json().catch(() => ({}));
++    throw new Error(body.error || `Upload failed (${res.status})`);
++  }
++  const result = await res.json();
++  // The edge function returns the RPC response: { id, data: {url, file_name, ...}, revision }
++  const row = (result.data || result) as Record<string, unknown>;
++  const asset: MediaAsset = {
++    id: result.id ?? (row.id as number) ?? 0,
++    url: String(row.url || ''),
++    file_name: String(row.file_name || ''),
++    content_type: String(row.content_type || ''),
++    alt: String(row.alt || ''),
++    width: (row.width as number) ?? null,
++    height: (row.height as number) ?? null,
++    size: (row.size as number) ?? null,
++    path: String(row.path || ''),
++    kind: String(row.kind || 'video'),
++    created_at: new Date().toISOString(),
++  };
++  // A video's thumbnail is registered as its own image row (`<file>.jpg`),
++  // which the media library attaches when it lists the library.
++  if (asset.kind === 'video' || asset.content_type.startsWith('video/')) {
++    const thumbBlob = await generateVideoThumb(file);
++    if (thumbBlob) {
++      try {
++        const thumbFile = new File([thumbBlob], `${asset.file_name}.jpg`, { type: 'image/jpeg' });
++        const thumbFormData = new FormData();
++        thumbFormData.append('file', thumbFile);
++        await fetch(mediaEndpoint, { method: 'POST', headers, body: thumbFormData });
++      } catch {
++        /* the video still uploads without a thumbnail */
++      }
++    }
++  }
++  return asset;
++}
+diff --git a/src/lib/newsroomReadPreview.ts b/src/lib/newsroomReadPreview.ts
+new file mode 100644
+index 0000000..a48d53a
+--- /dev/null
++++ b/src/lib/newsroomReadPreview.ts
+@@ -0,0 +1,734 @@
++import { NEWSROOM_PUBLISHABLE_KEY, NEWSROOM_URL, newsroomClient } from './newsroomReal';
++import { resolveHomepageBlocks } from './homepageBlocks';
++import { uploadMedia } from './newsroomMedia';
++
++/**
++ * Client-side bridge: every /api/* call the CMS makes is resolved here against
++ * the Supabase newsroom. Reads and writes both go through SECURITY DEFINER
++ * RPCs, which enforce the newsroom role model (owner / editor / writer). The
++ * RPCs are the permission boundary, so no client-side write gate is needed.
++ */
++export async function newsroomReadPreview(
++  method: string,
++  path: string,
++  payload?: unknown,
++): Promise<{ status: number; body: unknown }> {
++  const url = new URL(path, window.location.origin);
++  const rpc = async (name: string, args: Record<string, unknown> = {}) => {
++    const result = await newsroomClient().rpc(name, args);
++    if (result.error) {
++      const code = result.error.code || '';
++      const status = code === '40001' ? 409 : code === '42501' ? 403 : code === 'P0002' ? 404 : code === '22023' ? 400 : 500;
++      return { status, body: { error: result.error.message } };
++    }
++    return { status: 200, body: result.data };
++  };
++
++  const collection = url.pathname === '/api/sections' ? 'sections'
++    : url.pathname === '/api/media' ? 'media'
++    : url.pathname === '/api/ads' ? 'ads'
++    : url.pathname === '/api/comments' ? 'comments'
++    : url.pathname === '/api/team' && (url.searchParams.get('authors') === '1' || url.searchParams.get('resource') === 'authors') ? 'authors'
++    : null;
++
++  // --------------------------------------------------------------------- team
++  if (url.pathname === '/api/team') {
++    if (url.searchParams.get('me') === '1' || url.searchParams.get('resource') === 'me') return rpc('newsroom_me');
++
++    // Desk: audit log, backups, board.
++    if (url.searchParams.get('resource') === 'desk') {
++      const view = url.searchParams.get('view');
++      if (view === 'audit') {
++        return rpc('newsroom_audit_list', {
++          p_view: view,
++          p_who: url.searchParams.get('who') || null,
++          p_kind: url.searchParams.get('kind') || null,
++          p_day: url.searchParams.get('day') || null,
++          p_q: url.searchParams.get('q') || null,
++          p_before: url.searchParams.get('before') ? Number(url.searchParams.get('before')) : null,
++          p_limit: url.searchParams.get('limit') ? Number(url.searchParams.get('limit')) : 50,
++        });
++      }
++      if (view === 'backups') return rpc('newsroom_backup_list');
++      if (view === 'board') return rpc('newsroom_desk_board');
++      // POST desk actions (backup, restore_story, backup_stories, backup_link).
++      if (method === 'POST') {
++        const action = (payload as Record<string, unknown>)?.action as string | undefined;
++        if (action === 'backup') return rpc('newsroom_backup_make', { p_kind: (payload as Record<string, unknown>).kind || 'manual' });
++        if (action === 'backup_stories') return rpc('newsroom_backup_stories', { p_name: String((payload as Record<string, unknown>).name || '') });
++        if (action === 'backup_link') return rpc('newsroom_backup_link', { p_name: String((payload as Record<string, unknown>).name || '') });
++        if (action === 'restore_story') return rpc('newsroom_backup_restore', { p_name: String((payload as Record<string, unknown>).name || ''), p_story_id: Number((payload as Record<string, unknown>).id) });
++        return { status: 501, body: { error: 'This desk action is not connected.' } };
++      }
++    }
++
++    // Mail: list, directory, counts, sync.
++    if (url.searchParams.get('resource') === 'mail') {
++      if (url.searchParams.get('counts') === '1') return rpc('newsroom_mail_counts');
++      if (method === 'POST') {
++        const action = (payload as Record<string, unknown>)?.action as string | undefined;
++        if (action === 'sync') {
++          // Call the mail-sync via Vercel serverless proxy to avoid CORS.
++          // The proxy forwards to the Supabase mail-sync edge function server-side.
++          const syncToken = await newsroomClient().auth.getSession().then((s) => s.data.session?.access_token).catch(() => null);
++          const syncResp = await fetch('/api/mail-sync', {
++            method: 'POST',
++            headers: {
++              'Content-Type': 'application/json',
++              Authorization: syncToken ? `Bearer ${syncToken}` : '',
++            },
++            body: JSON.stringify({}),
++          });
++          const syncData = await syncResp.json().catch(() => ({ ok: false, error: 'Invalid response from proxy' }));
++          if (!syncResp.ok || syncData.error) {
++            return { status: 500, body: { ok: false, error: syncData.error || 'Sync proxy failed', imported: 0, more: false, account: null } };
++          }
++          return {
++            status: 200,
++            body: {
++              ok: !!syncData.ok,
++              skipped: !!syncData.skipped,
++              imported: syncData.imported || 0,
++              more: false,
++              error: syncData.errors && syncData.errors.length ? syncData.errors.join('; ') : null,
++              account: null,
++            },
++          };
++        }
++        return { status: 501, body: { error: 'This mail action is not connected.' } };
++      }
++      return { status: 200, body: { items: [], directory: null } };
++    }
++
++    // Team writes (invite, role, password, remove) go to the team edge function.
++    if (method !== 'GET') {
++      return await teamEdge(method, url.pathname + url.search, payload);
++    }
++
++    // Authors read.
++    if (collection === 'authors') {
++      const result = await rpc('newsroom_collection_read', { p_collection: 'authors' });
++      if (result.status !== 200) return result;
++      const authors = Array.isArray(result.body) ? result.body as Array<Record<string, unknown>> : [];
++      const articles = await rpc('newsroom_articles_read', { p_id: null });
++      const tally = tallyByAuthor(articles.body);
++      return { status: 200, body: { authors: authors.map((a) => ({ ...a, stories: tally.get(String(a.name).toLowerCase())?.stories || 0, published: tally.get(String(a.name).toLowerCase())?.published || 0 })) } };
++    }
++
++    // Full team list.
++    return rpc('newsroom_team_list');
++  }
++
++  // ------------------------------------------------------------------- mail
++  if (url.pathname === '/api/mail') {
++    if (url.searchParams.get('resource') === 'directory') return rpc('newsroom_mail_directory');
++    if (url.searchParams.get('counts') === '1') return rpc('newsroom_mail_counts');
++    if (method === 'GET') {
++      return rpc('newsroom_mail_list', {
++        p_box: url.searchParams.get('box') || 'inbox',
++        p_q: url.searchParams.get('q') || null,
++      });
++    }
++    const body = (payload || {}) as Record<string, unknown>;
++    if (method === 'POST') {
++      return rpc('newsroom_mail_save', {
++        p_id: body.id ? Number(body.id) : null,
++        p_to_email: body.to_email ?? null,
++        p_to_name: body.to_name ?? null,
++        p_subject: body.subject ?? null,
++        p_body: body.body ?? null,
++        p_cc_email: body.cc_email ?? null,
++        p_draft: body.draft === true,
++        p_draft_id: body.draft_id ? Number(body.draft_id) : null,
++        p_starred: null,
++        p_read: null,
++        p_archived: null,
++        p_deleted: null,
++        p_ids: null,
++      });
++    }
++    if (method === 'PUT') {
++      if (Array.isArray(body.ids)) {
++        return rpc('newsroom_mail_save', {
++          p_id: null, p_to_email: null, p_to_name: null, p_subject: null, p_body: null,
++          p_cc_email: null, p_draft: null, p_draft_id: null, p_starred: body.starred ?? null, p_read: body.read ?? null,
++          p_archived: body.archived === true, p_deleted: body.deleted === true,
++          p_ids: (body.ids as number[]).map(Number),
++        });
++      }
++      return rpc('newsroom_mail_save', {
++        p_id: body.id ? Number(body.id) : null,
++        p_to_email: body.to_email ?? null,
++        p_to_name: body.to_name ?? null,
++        p_subject: body.subject ?? null,
++        p_body: body.body ?? null,
++        p_cc_email: body.cc_email ?? null,
++        p_draft: body.draft === true,
++        p_draft_id: body.draft_id ? Number(body.draft_id) : null,
++        p_starred: body.starred ?? null,
++        p_read: body.read ?? null,
++        p_archived: body.archived === true,
++        p_deleted: body.deleted === true,
++        p_ids: null,
++      });
++    }
++    if (method === 'DELETE') {
++      return rpc('newsroom_mail_delete', {
++        p_id: body.id ? Number(body.id) : null,
++        p_ids: Array.isArray(body.ids) ? (body.ids as number[]).map(Number) : null,
++      });
++    }
++  }
++
++  // ------------------------------------------------------------------ notes
++  if (url.pathname === '/api/notes') {
++    if (method === 'GET') return rpc('newsroom_notes_list', { p_q: url.searchParams.get('q') || null });
++    if (method === 'POST') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_note_save', { p_id: null, p_title: String(body.title || ''), p_body: String(body.body || ''), p_pinned: false });
++    }
++    if (method === 'PUT') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_note_save', { p_id: Number(body.id), p_title: String(body.title ?? ''), p_body: String(body.body ?? ''), p_pinned: body.pinned === true });
++    }
++    if (method === 'DELETE') return rpc('newsroom_note_delete', { p_id: Number((payload as Record<string, unknown>).id) });
++  }
++
++  // -------------------------------------------------------------- reminders
++  if (url.pathname === '/api/reminders') {
++    if (method === 'GET') return rpc('newsroom_reminders_list');
++    if (method === 'POST') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_reminder_save', { p_id: null, p_title: String(body.title || ''), p_note: String(body.note || ''), p_due_at: body.due_at ? new Date(String(body.due_at)).toISOString() : null, p_done: null });
++    }
++    if (method === 'PUT') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_reminder_save', {
++        p_id: Number(body.id),
++        p_title: String(body.title ?? ''),
++        p_note: String(body.note ?? ''),
++        p_due_at: body.due_at ? new Date(String(body.due_at)).toISOString() : null,
++        p_done: body.done === true ? true : body.done === false ? false : null,
++      });
++    }
++    if (method === 'DELETE') return rpc('newsroom_reminder_delete', { p_id: Number((payload as Record<string, unknown>).id) });
++  }
++
++  // ----------------------------------------------------------- notifications
++  if (url.pathname === '/api/notifications') {
++    if (url.searchParams.get('resource') === 'prefs') {
++      if (method === 'GET') return rpc('newsroom_prefs_get');
++      if (method === 'PUT') {
++        const body = (payload || {}) as Record<string, unknown>;
++        return rpc('newsroom_prefs_save', {
++          p_email: String(body.email ?? ''),
++          p_notify_publish: body.notify_publish === true,
++          p_notify_review: body.notify_review === true,
++          p_notify_comments: body.notify_comments === true,
++          p_notify_schedule: body.notify_schedule === true,
++          p_notify_team: body.notify_team === true,
++          p_digest: String(body.digest ?? 'instant'),
++        });
++      }
++    }
++    if (url.searchParams.get('counts') === '1') return rpc('newsroom_notifications_counts');
++    if (method === 'GET') return rpc('newsroom_notifications_list');
++    if (method === 'PUT') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_notification_save', {
++        p_id: body.id ? Number(body.id) : null,
++        p_read: body.read === true || body.action === 'read_all' ? true : null,
++        p_action: (body.action as string) || null,
++      });
++    }
++  }
++
++  // -------------------------------------------------------------- interviews
++  if (url.pathname === '/api/interviews') {
++    if (method === 'GET') return rpc('newsroom_interviews_list', { p_q: url.searchParams.get('q') || null });
++    if (method === 'POST') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_interview_save', {
++        p_id: null,
++        p_title: String(body.title || ''),
++        p_guest: String(body.guest || ''),
++        p_summary: String(body.summary || ''),
++        p_body: String(body.body || ''),
++        p_status: String(body.status || 'draft'),
++        p_audio_url: body.audio_url ? String(body.audio_url) : null,
++      });
++    }
++    if (method === 'PUT') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_interview_save', {
++        p_id: Number(body.id),
++        p_title: String(body.title ?? ''),
++        p_guest: String(body.guest ?? ''),
++        p_summary: String(body.summary ?? ''),
++        p_body: String(body.body ?? ''),
++        p_status: String(body.status ?? 'draft'),
++        p_audio_url: body.audio_url ? String(body.audio_url) : null,
++      });
++    }
++    if (method === 'DELETE') return rpc('newsroom_interview_delete', { p_id: Number((payload as Record<string, unknown>).id) });
++  }
++
++  // ---------------------------------------------------------- scheduler control
++  if (url.pathname === '/api/automations/scheduler') {
++    if (method === 'GET') return rpc('newsroom_scheduler_status');
++    if (method === 'POST') {
++      const body = (payload || {}) as Record<string, unknown>;
++      if (body.enabled === true) return rpc('newsroom_set_scheduler_enabled', { p_enabled: true });
++      if (body.enabled === false) return rpc('newsroom_set_scheduler_enabled', { p_enabled: false });
++      return rpc('newsroom_run_scheduler_recorded');
++    }
++  }
++
++  // -------------------------------------------------------------- automations
++  if (url.pathname === '/api/automations') {
++    if (method === 'GET') {
++      if (url.searchParams.get('scheduler') === '1') return rpc('newsroom_scheduler_status');
++      return rpc('newsroom_automations_list');
++    }
++    if (method === 'POST') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_automation_save', {
++        p_id: null,
++        p_name: String(body.name || ''),
++        p_kind: String(body.kind || 'schedule'),
++        p_config: (body.config as Record<string, unknown>) || {},
++        p_enabled: body.enabled !== false,
++      });
++    }
++    if (method === 'PUT') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_automation_save', {
++        p_id: Number(body.id),
++        p_name: String(body.name ?? ''),
++        p_kind: String(body.kind ?? 'schedule'),
++        p_config: (body.config as Record<string, unknown>) || {},
++        p_enabled: body.enabled !== false,
++      });
++    }
++    if (method === 'DELETE') return rpc('newsroom_automation_delete', { p_id: Number((payload as Record<string, unknown>).id) });
++  }
++
++  // -------------------------------------------------------------------- tags
++  if (url.pathname === '/api/tags') {
++    if (method === 'GET') return rpc('newsroom_tags_list');
++    if (method === 'PUT') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_tag_rename', { p_from: String(body.from || ''), p_to: String(body.to || '') });
++    }
++    if (method === 'DELETE') return rpc('newsroom_tag_delete', { p_tag: String((payload as Record<string, unknown>).tag || '') });
++  }
++
++  // ------------------------------------------------------------- sections
++  if (url.pathname === '/api/sections') {
++    if (method === 'GET') {
++      const result = await rpc('newsroom_collection_read', { p_collection: 'sections' });
++      if (result.status !== 200) return result;
++      const sections = Array.isArray(result.body) ? result.body as Array<Record<string, unknown>> : [];
++      const articles = await rpc('newsroom_articles_read', { p_id: null });
++      const counts = countBySection(articles.body);
++      return { status: 200, body: sections.map((s) => ({ ...s, count: counts.get(String(s.slug)) || 0 })) };
++    }
++    if (method === 'POST') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_section_save', { p_id: null, p_label: String(body.label || ''), p_enabled: true, p_slug: slugify(String(body.label || '')), p_sort_order: null, p_action: null, p_ids: null });
++    }
++    if (method === 'PUT') {
++      const body = (payload || {}) as Record<string, unknown>;
++      if (body.action === 'reorder') return rpc('newsroom_section_save', { p_id: null, p_label: null, p_enabled: null, p_slug: null, p_sort_order: null, p_action: 'reorder', p_ids: (body.ids as number[]).map(Number) });
++      return rpc('newsroom_section_save', {
++        p_id: Number(body.id), p_label: body.label ?? null, p_enabled: body.enabled ?? null,
++        p_slug: body.slug ?? null, p_sort_order: body.sort_order ?? null, p_action: null, p_ids: null,
++      });
++    }
++    if (method === 'DELETE') return rpc('newsroom_section_delete', { p_id: Number((payload as Record<string, unknown>).id) });
++  }
++
++  // -------------------------------------------------------------- articles
++  if (url.pathname === '/api/articles' && method === 'GET') {
++    const id = url.searchParams.get('id');
++    if (id !== null && (!/^[1-9][0-9]*$/.test(id) || !Number.isSafeInteger(Number(id)))) return { status: 400, body: { error: 'Invalid story ID.' } };
++    const result = await rpc('newsroom_articles_read', { p_id: id === null ? null : Number(id) });
++    if (result.status !== 200 || id !== null) return result;
++    const all = Array.isArray(result.body) ? result.body as Array<Record<string, unknown>> : [];
++    const counts: Record<string, number> = { total: all.length, draft: 0, review: 0, scheduled: 0, published: 0, hidden: 0 };
++    for (const row of all) { const key = String(row.status || ''); if (key in counts) counts[key]++; }
++    const status = url.searchParams.get('status');
++    const section = url.searchParams.get('section');
++    const author = url.searchParams.get('author');
++    const search = (url.searchParams.get('q') || '').toLowerCase();
++    const items = all.filter((row) => (!status || row.status === status) && (!section || row.section === section) && (!author || String(row.author_id) === author) && (!search || [row.headline, row.summary, row.author_name].some((v) => String(v || '').toLowerCase().includes(search))));
++    const limit = Number(url.searchParams.get('limit'));
++    return { status: 200, body: { items: limit > 0 ? items.slice(0, limit) : items, counts } };
++  }
++  if (method === 'POST' && url.pathname === '/api/articles') {
++    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return { status: 400, body: { error: 'Invalid story.' } };
++    const patch = { ...(payload as Record<string, unknown>) };
++    delete patch.id;
++    delete patch.revision;
++    return rpc('newsroom_article_save', { p_patch: patch, p_expected_revision: null });
++  }
++  if (method === 'PUT' && url.pathname === '/api/articles') {
++    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return { status: 400, body: { error: 'Invalid story.' } };
++    const patch = { ...(payload as Record<string, unknown>) };
++    const revision = patch.revision;
++    delete patch.revision;
++    if (!Number.isSafeInteger(patch.id) || Number(patch.id) < 1) return { status: 400, body: { error: 'An existing story ID is required for an update.' } };
++    // The desk's editor no longer carries a revision, but the newsroom rejects
++    // an update without one — so read the story's current revision first.
++    let expected = Number.isSafeInteger(revision) && Number(revision) >= 1 ? Number(revision) : null;
++    if (expected === null) {
++      const current = await rpc('newsroom_articles_read', { p_id: Number(patch.id) });
++      if (current.status !== 200) return current;
++      const rev = Number((current.body as Record<string, unknown>).revision);
++      if (!Number.isSafeInteger(rev) || rev < 1) return { status: 409, body: { error: 'Reload the story before saving.' } };
++      expected = rev;
++    }
++    return rpc('newsroom_article_save', { p_patch: patch, p_expected_revision: expected });
++  }
++  if (method === 'DELETE' && url.pathname === '/api/articles') {
++    return rpc('newsroom_article_delete', { p_id: Number((payload as Record<string, unknown>).id) });
++  }
++
++  // --------------------------------------------------------------- comments
++  if (url.pathname === '/api/comments') {
++    if (url.searchParams.get('counts') === '1') return rpc('newsroom_comments_counts');
++    if (method === 'GET') {
++      const result = await rpc('newsroom_comments_list');
++      if (result.status !== 200) return result;
++      const all = Array.isArray(result.body) ? result.body as Array<Record<string, unknown>> : [];
++      const status = url.searchParams.get('status');
++      const items = !status || status === 'all' ? all : all.filter((c) => c.status === status);
++      return { status: 200, body: { items } };
++    }
++    if (method === 'PUT') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_comment_save', { p_id: Number(body.id), p_patch: { status: body.status } });
++    }
++    if (method === 'DELETE') return rpc('newsroom_comment_delete', { p_id: Number((payload as Record<string, unknown>).id) });
++  }
++
++  // -------------------------------------------------------------- authors
++  if (url.pathname === '/api/team' && (url.searchParams.get('authors') === '1' || url.searchParams.get('resource') === 'authors')) {
++    if (method === 'GET') {
++      const result = await rpc('newsroom_collection_read', { p_collection: 'authors' });
++      if (result.status !== 200) return result;
++      const authors = Array.isArray(result.body) ? result.body as Array<Record<string, unknown>> : [];
++      const articles = await rpc('newsroom_articles_read', { p_id: null });
++      const tally = tallyByAuthor(articles.body);
++      return { status: 200, body: { authors: authors.map((a) => ({ ...a, stories: tally.get(String(a.name).toLowerCase())?.stories || 0, published: tally.get(String(a.name).toLowerCase())?.published || 0 })) } };
++    }
++    if (method === 'POST') return rpc('newsroom_author_save', { p_id: null, p_patch: (payload || {}) as Record<string, unknown> });
++    if (method === 'PUT') return rpc('newsroom_author_save', { p_id: Number((payload as Record<string, unknown>).id), p_patch: (payload as Record<string, unknown>) });
++    if (method === 'DELETE') return rpc('newsroom_author_delete', { p_id: Number((payload as Record<string, unknown>).id) });
++  }
++
++  // ---------------------------------------------------------------- media
++  if (url.pathname === '/api/media') {
++    if (method === 'GET') {
++      const result = await rpc('newsroom_collection_read', { p_collection: 'media' });
++      if (result.status !== 200) return result;
++      const rows = Array.isArray(result.body) ? result.body as Array<Record<string, unknown>> : [];
++      const imageByName = new Map<string, string>();
++      for (const r of rows) {
++        if (String(r.kind) === 'image' && r.url) {
++          imageByName.set(String(r.file_name || ''), String(r.url));
++        }
++      }
++      const enriched = rows.map((r) => {
++        if (String(r.kind) === 'video' && r.file_name) {
++          const thumb = imageByName.get(`${r.file_name}.jpg`);
++          if (thumb) return { ...r, thumbnail: thumb };
++        }
++        return r;
++      });
++      return { status: 200, body: enriched };
++    }
++    if (method === 'POST') {
++      const body = (payload || {}) as Record<string, unknown>;
++      // The desk sends the file itself; the newsroom-media edge function stores
++      // it in the shared newsroom's media bucket and registers the row.
++      if (body.fileBase64 && body.fileName) {
++        try {
++          const binary = atob(String(body.fileBase64));
++          const bytes = new Uint8Array(binary.length);
++          for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
++          const file = new File([bytes], String(body.fileName), { type: String(body.contentType || 'application/octet-stream') });
++          const asset = await uploadMedia(file);
++          return { status: 200, body: asset };
++        } catch (e) {
++          return { status: 500, body: { error: e instanceof Error ? e.message : 'The upload failed.' } };
++        }
++      }
++      // Otherwise the caller is registering a file that already has a URL.
++      // Map camelCase fields from the client to the snake_case RPC expected fields.
++      return rpc('newsroom_media_save', {
++        p_id: null,
++        p_patch: {
++          url: (body.url as string) || '',
++          file_name: (body.fileName as string) || (body.file_name as string) || '',
++          content_type: (body.contentType as string) || (body.content_type as string) || '',
++          alt: (body.alt as string) || '',
++          kind: (body.kind as string) || 'image',
++          size: (body.size as number) ?? null,
++        },
++      });
++    }
++    if (method === 'PUT') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_media_save', { p_id: Number(body.id), p_patch: { alt: body.alt ?? '' } });
++    }
++    if (method === 'DELETE') return rpc('newsroom_media_delete', { p_id: Number((payload as Record<string, unknown>).id) });
++  }
++
++  // ------------------------------------------------------------------- ads
++  if (url.pathname === '/api/ads') {
++    if (method === 'GET') return rpc('newsroom_collection_read', { p_collection: 'ads' });
++    if (method === 'PUT') {
++      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return { status: 400, body: { error: 'Invalid advert.' } };
++      const { id, revision, ...patch } = payload as Record<string, unknown>;
++      if (!Number.isSafeInteger(id) || Number(id) < 1) return { status: 400, body: { error: 'An existing advert ID is required.' } };
++      // The desk does not carry a revision; read the advert's current one first.
++      let expected = Number.isSafeInteger(revision) && Number(revision) >= 1 ? Number(revision) : null;
++      if (expected === null) {
++        const current = await rpc('newsroom_collection_read', { p_collection: 'ads' });
++        if (current.status !== 200) return current;
++        const row = (Array.isArray(current.body) ? current.body : []).find((r) => Number((r as Record<string, unknown>).id) === Number(id)) as Record<string, unknown> | undefined;
++        const rev = row ? Number(row.revision) : NaN;
++        if (!Number.isSafeInteger(rev) || rev < 1) return { status: 409, body: { error: 'Reload this advert before saving.' } };
++        expected = rev;
++      }
++      return rpc('newsroom_ad_save', { p_id: Number(id), p_patch: patch, p_expected_revision: expected });
++    }
++    if (method === 'POST') {
++      // Every advert in the newsroom is one of the slots on the front page;
++      // the desk edits those in place rather than inventing new placements.
++      return { status: 501, body: { error: 'Creating adverts is not connected. Use an existing slot.' } };
++    }
++  }
++
++  // --------------------------------------------------------------- settings
++  if (url.pathname === '/api/settings') {
++    if (url.searchParams.get('resource') === 'homepage') {
++      const [sections, settings, articles] = await Promise.all([
++        rpc('newsroom_collection_read', { p_collection: 'sections' }),
++        rpc('newsroom_collection_read', { p_collection: 'settings' }),
++        rpc('newsroom_articles_read', { p_id: null }),
++      ]);
++      for (const result of [sections, settings, articles]) if (result.status !== 200) return result;
++      if (![sections.body, settings.body, articles.body].every(Array.isArray)) return { status: 502, body: { error: 'Invalid homepage data received.' } };
++      const setting = (settings.body as Record<string, unknown>[]).find((row) => row.key === 'homepage');
++      const blocks = resolveHomepageBlocks(sections.body as Record<string, unknown>[], settings.body as Record<string, unknown>[], articles.body as Record<string, unknown>[]);
++      const revision = setting && Number.isSafeInteger(setting.revision) && Number(setting.revision) >= 1 ? Number(setting.revision) : 1;
++      return { status: 200, body: blocks.map((block) => ({ ...block, revision })) };
++    }
++    if (method === 'GET') {
++      const result = await rpc('newsroom_collection_read', { p_collection: 'settings' });
++      if (result.status !== 200) return result;
++      if (!Array.isArray(result.body)) return { status: 502, body: { error: 'Invalid settings data received.' } };
++      const entries = result.body as Array<{ key: string; value: unknown; revision?: number }>;
++      return { status: 200, body: { ...Object.fromEntries(entries.map((entry) => [entry.key, entry.value])), _revisions: Object.fromEntries(entries.map((entry) => [entry.key, entry.revision])) } };
++    }
++    if (method === 'PUT') {
++      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return { status: 400, body: { error: 'Invalid setting.' } };
++      const { key, value, revision } = payload as Record<string, unknown>;
++      if (!key) return { status: 400, body: { error: 'Missing setting key.' } };
++      // Homepage blocks carry a story count for display only; the newsroom
++      // accepts just the id and the switch, and recomputes the counts itself.
++      let stored = value;
++      if (String(key) === 'homepage' && stored && typeof stored === 'object' && !Array.isArray(stored)) {
++        const blocks = (stored as Record<string, unknown>).blocks;
++        if (Array.isArray(blocks)) {
++          stored = {
++            blocks: blocks.map((block) =>
++              block && typeof block === 'object' && !Array.isArray(block)
++                ? { id: (block as Record<string, unknown>).id, enabled: (block as Record<string, unknown>).enabled !== false }
++                : block,
++            ),
++          };
++        }
++      }
++      // The desk does not carry a revision; read the setting's current one first.
++      let expected = Number.isSafeInteger(revision) && Number(revision) >= 1 ? Number(revision) : null;
++      if (expected === null) {
++        const current = await rpc('newsroom_collection_read', { p_collection: 'settings' });
++        if (current.status !== 200) return current;
++        const row = (Array.isArray(current.body) ? current.body : []).find((r) => (r as Record<string, unknown>).key === String(key)) as Record<string, unknown> | undefined;
++        const rev = row ? Number(row.revision) : NaN;
++        if (!Number.isSafeInteger(rev) || rev < 1) return { status: 409, body: { error: 'Reload this setting before saving.' } };
++        expected = rev;
++      }
++      const saved = await rpc('newsroom_setting_save', { p_key: String(key), p_value: stored, p_expected_revision: expected });
++      if (saved.status !== 200) return saved;
++      // The desk expects the whole settings map back, with every revision.
++      const all = await rpc('newsroom_collection_read', { p_collection: 'settings' });
++      if (all.status !== 200) return all;
++      if (!Array.isArray(all.body)) return { status: 502, body: { error: 'Invalid settings data received.' } };
++      const entries = all.body as Array<{ key: string; value: unknown; revision?: number }>;
++      return {
++        status: 200,
++        body: {
++          ...Object.fromEntries(entries.map((entry) => [entry.key, entry.value])),
++          _revisions: Object.fromEntries(entries.map((entry) => [entry.key, entry.revision])),
++        },
++      };
++    }
++  }
++
++  // ------------------------------------------------------------- email accts
++  if (url.pathname === '/api/email-accounts') {
++    if (method === 'GET') return rpc('newsroom_email_accounts_list');
++    if (method === 'POST') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_email_account_save', {
++        p_id: null, p_local_part: String(body.local_part || ''), p_display_name: String(body.display_name || ''),
++        p_forward_to_user_id: body.forward_to_user_id ? String(body.forward_to_user_id) : null, p_active: true,
++        p_password: body.password ? String(body.password) : null,
++      });
++    }
++    if (method === 'PUT') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_email_account_save', {
++        p_id: Number(body.id), p_local_part: body.local_part ?? null, p_display_name: body.display_name ?? null,
++        p_forward_to_user_id: body.forward_to_user_id ? String(body.forward_to_user_id) : null,
++        p_active: body.active === true ? true : body.active === false ? false : null,
++        p_password: body.password ? String(body.password) : null,
++      });
++    }
++    if (method === 'DELETE') return rpc('newsroom_email_account_delete', { p_id: Number((payload as Record<string, unknown>).id) });
++  }
++
++  // ------------------------------------------------------------- subscriptions
++  if (url.pathname === '/api/subscriptions') {
++    if (method === 'GET') return rpc('newsroom_subscriptions_list');
++    if (method === 'DELETE') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_subscription_save', {
++        p_email: String(body.email || ''), p_status: 'unsubscribe',
++      });
++    }
++  }
++
++  // ----------------------------------------------------------------- reports
++  if (url.pathname === '/api/reports') {
++    if (method === 'GET') {
++      const reportType = url.searchParams.get('type') || 'activity';
++      const days = Number(url.searchParams.get('days')) || 7;
++      const since = url.searchParams.get('since');
++      return rpc('newsroom_report_generate', {
++        p_report_type: reportType,
++        p_days: days,
++        p_since: since || null,
++      });
++    }
++    if (method === 'POST') {
++      const body = (payload || {}) as Record<string, unknown>;
++      return rpc('newsroom_report_email', {
++        p_to_email: String(body.to_email || body.email || ''),
++        p_report_type: String(body.report_type || body.type || 'activity'),
++        p_days: Number(body.days) || 7,
++        p_body: String(body.body || ''),
++      });
++    }
++  }
++
++  // --------------------------------------------------------------- analytics
++  if (url.pathname === '/api/dashboard') {
++    const days = Number(url.searchParams.get('days')) || 7;
++    return rpc('newsroom_analytics', { p_days: days });
++  }
++
++  // ------------------------------------------------------------------ track
++  if (url.pathname === '/api/track' && method === 'POST') {
++    const body = (payload || {}) as Record<string, unknown>;
++    const articleId = body.article_id ?? body.id;
++    return rpc('newsroom_track', {
++      p_article_id: articleId ? Number(articleId) : null,
++      p_path: String(body.path || body.page_path || ''),
++      p_kind: String(body.kind || 'view'),
++    });
++  }
++
++  // ---------------------------------------------------------------- public
++  if (url.pathname === '/api/public') {
++    // The Supabase newsroom-public edge function serves every public resource
++    // (reads + comment/contact/view writes). Call it directly so the CMS's
++    // own /api/public calls work without depending on a Vercel deploy.
++    // The edge function takes the resource as a query param, not a path.
++    const edgeUrl = `${NEWSROOM_URL}/functions/v1/newsroom-public${url.search}`;
++    const response = await fetch(edgeUrl, {
++      method,
++      headers: { Accept: 'application/json', ...(payload !== undefined ? { 'Content-Type': 'application/json' } : {}) },
++      body: payload !== undefined ? JSON.stringify(payload) : undefined,
++      cache: 'no-store',
++    });
++    return { status: response.status, body: await response.json() };
++  }
++
++  if (collection) {
++    const result = await rpc('newsroom_collection_read', { p_collection: collection });
++    if (result.status !== 200) return result;
++    if (collection === 'comments') return { status: 200, body: { items: result.body } };
++    return result;
++  }
++
++  return { status: 501, body: { error: 'This feature is not yet connected to Supabase.' } };
++}
++
++/** Team writes go through the newsroom-team edge function (auth admin ops). */
++async function teamEdge(method: string, path: string, payload?: unknown): Promise<{ status: number; body: unknown }> {
++  const url = new URL(`${NEWSROOM_URL}/functions/v1/newsroom-team`);
++  const token = await newsroomClient().auth.getSession().then((s) => s.data.session?.access_token).catch(() => null);
++  const response = await fetch(url, {
++    method,
++    headers: {
++      'Content-Type': 'application/json',
++      Authorization: token ? `Bearer ${token}` : '',
++      apikey: NEWSROOM_PUBLISHABLE_KEY,
++    },
++    body: payload !== undefined ? JSON.stringify(payload) : undefined,
++  });
++  return { status: response.status, body: await response.json().catch(() => ({})) };
++}
++
++function slugify(s: string): string {
++  return String(s || '')
++    .toLowerCase()
++    .normalize('NFKD')
++    .replace(/[̀-ͯ]/g, '')
++    .replace(/[^a-z0-9]+/g, '-')
++    .replace(/^-+|-+$/g, '')
++    .slice(0, 80);
++}
++
++function tallyByAuthor(articles: unknown): Map<string, { stories: number; published: number }> {
++  const tally = new Map<string, { stories: number; published: number }>();
++  const rows = Array.isArray(articles) ? articles as Array<Record<string, unknown>> : [];
++  for (const a of rows) {
++    const name = String(a.author_name || '').trim().toLowerCase();
++    if (!name) continue;
++    const entry = tally.get(name) || { stories: 0, published: 0 };
++    entry.stories += 1;
++    if (a.status === 'published') entry.published += 1;
++    tally.set(name, entry);
++  }
++  return tally;
++}
++
++function countBySection(articles: unknown): Map<string, number> {
++  const counts = new Map<string, number>();
++  const rows = Array.isArray(articles) ? articles as Array<Record<string, unknown>> : [];
++  for (const a of rows) {
++    if (a.status !== 'published' || typeof a.section !== 'string') continue;
++    if (a.publish_at) {
++      const at = Date.parse(String(a.publish_at));
++      if (!Number.isFinite(at) || at > Date.now()) continue;
++    }
++    counts.set(a.section, (counts.get(a.section) || 0) + 1);
++  }
++  return counts;
++}
+diff --git a/src/lib/newsroomReal.ts b/src/lib/newsroomReal.ts
+new file mode 100644
+index 0000000..3b9e8ee
+--- /dev/null
++++ b/src/lib/newsroomReal.ts
+@@ -0,0 +1,85 @@
++/**
++ * The Supabase newsroom client: the shared newsroom behind cms.180news.co.za
++ * that this desk writes to and the news app reads from. VITE_SUPABASE_URL and
++ * VITE_SUPABASE_ANON_KEY are used when they are set; otherwise the project's
++ * own public URL and browser key apply, so the desk runs without env wiring.
++ * Only a Supabase publishable/anon key may be used in this browser module —
++ * never a service key.
++ */
++import { createClient, type SupabaseClient } from '@supabase/supabase-js';
++
++const TARGET_PROJECT = 'javkaoplhtexqslyphqe';
++/** The newsroom project's public address. */
++export const NEWSROOM_URL = `https://${TARGET_PROJECT}.supabase.co`;
++/** The project's publishable browser key: public by design, safe in browser code. */
++export const NEWSROOM_PUBLISHABLE_KEY = 'sb_publishable_hYKomWNpEl64Y20oAw_Ugw_inIhIW_Q';
++let client: SupabaseClient | null = null;
++
++export function newsroomClient(): SupabaseClient {
++  if (client) return client;
++  const url = String(import.meta.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '') || NEWSROOM_URL;
++  const key = String(import.meta.env.VITE_SUPABASE_ANON_KEY || '') || NEWSROOM_PUBLISHABLE_KEY;
++  if (url !== NEWSROOM_URL) {
++    throw new Error('Newsroom Supabase settings point to the wrong project.');
++  }
++  // Allow a modern publishable key or a legacy anon JWT; never embed a service key.
++  let isPublicKey = key.startsWith('sb_publishable_');
++  if (!isPublicKey && key.split('.').length === 3) {
++    try {
++      const payload = key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
++      const parsed = JSON.parse(atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, '='))) as { role?: string };
++      isPublicKey = parsed.role === 'anon';
++    } catch { /* Invalid key is rejected below. */ }
++  }
++  if (!isPublicKey) throw new Error('Only a Supabase publishable or anon key may be used in browser code.');
++  client = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } });
++  return client;
++}
++
++export interface NewsroomMember {
++  user_id: string;
++  email: string;
++  name: string;
++  role: 'owner' | 'editor' | 'writer';
++  active: boolean;
++}
++export interface NewsroomArticle extends Record<string, unknown> {
++  id: number;
++  revision: number;
++  headline: string;
++  status: 'draft' | 'review' | 'scheduled' | 'published' | 'hidden';
++}
++export type ArticlePatch = Partial<Omit<NewsroomArticle, 'id' | 'revision'>> & { id?: number };
++
++async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
++  const { data, error } = await newsroomClient().rpc(name, args);
++  if (error) throw new Error(error.message || 'Newsroom request failed.');
++  if (data == null) throw new Error('Newsroom returned an empty response.');
++  return data as T;
++}
++
++export const getNewsroomMember = () => rpc<NewsroomMember>('newsroom_me');
++export const listNewsroomArticles = () => rpc<NewsroomArticle[]>('newsroom_articles_read', { p_id: null });
++export const getNewsroomArticle = (id: number) => rpc<NewsroomArticle>('newsroom_articles_read', { p_id: id });
++export const readNewsroomCollection = (collection: 'sections' | 'authors' | 'media' | 'ads' | 'comments' | 'settings') =>
++  rpc<Array<Record<string, unknown>>>('newsroom_collection_read', { p_collection: collection });
++
++export function saveNewsroomSetting(key: string, value: unknown, expectedRevision: number) {
++  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new Error('Reload this setting before saving.');
++  return rpc<Record<string, unknown>>('newsroom_setting_save', {p_key: key, p_value: value, p_expected_revision: expectedRevision});
++}
++export function saveNewsroomAd(id: number, patch: Record<string, unknown>, expectedRevision: number) {
++  if (!Number.isSafeInteger(id) || id < 1 || !Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new Error('Reload this advert before saving.');
++  return rpc<Record<string, unknown>>('newsroom_ad_save', {p_id: id, p_patch: patch, p_expected_revision: expectedRevision});
++}
++
++/** Existing articles require the revision from the version the editor opened. */
++export function saveNewsroomArticle(patch: ArticlePatch, expectedRevision?: number): Promise<NewsroomArticle> {
++  if (patch.id != null && (!Number.isSafeInteger(expectedRevision) || (expectedRevision ?? 0) < 1)) {
++    throw new Error('Reload this story before saving: its revision is missing.');
++  }
++  return rpc<NewsroomArticle>('newsroom_article_save', {
++    p_patch: patch,
++    p_expected_revision: expectedRevision ?? null,
++  });
++}
+diff --git a/src/lib/supabase.ts b/src/lib/supabase.ts
+index 3921839..8f47443 100644
+--- a/src/lib/supabase.ts
++++ b/src/lib/supabase.ts
+@@ -1,11 +1,15 @@
+-// Stand-in for the Supabase auth client. The real CMS (this repository,
+-// unmodified) signs in through Supabase Auth and calls Postgres via
+-// Supabase; this static build has no server, so sign-in is checked against
+-// the seeded newsroom accounts in localStore.ts and the "session" is a
+-// token kept in localStorage. AuthContext.tsx and googleAuth.ts talk to
+-// this object exactly as they would the real `@supabase/supabase-js`
+-// client, so neither file needed to change.
++// Sign-in for the newsroom desk.
++//
++// The desk talks to the real Supabase newsroom behind cms.180news.co.za when
++// it answers: sessions, team roles and every save then live in the shared
++// newsroom, which is what the news app reads. When Supabase cannot be reached
++// — offline, or an account that only exists here — the browser-local demo
++// accounts keep the desk usable, exactly as before.
++//
++// AuthContext.tsx and googleAuth.ts talk to this object exactly as they would
++// the real `@supabase/supabase-js` client, so neither file needed to change.
+ import type { Session, User } from '@supabase/supabase-js';
++import { newsroomClient } from './newsroomReal';
+ import { getStore, save } from './localStore';
+ 
+ const SESSION_KEY = 'cms180_demo_session_v1';
+@@ -13,6 +17,11 @@ const SESSION_KEY = 'cms180_demo_session_v1';
+ type Listener = (event: string, session: Session | null) => void;
+ const listeners = new Set<Listener>();
+ 
++/** The demo sessions this browser makes up; real ones are Supabase JWTs. */
++function isDemoToken(token: string | null | undefined): boolean {
++  return !token || token.startsWith('demo-token-');
++}
++
+ function buildSession(userId: string, email: string): Session {
+   const now = Math.floor(Date.now() / 1000);
+   const user: Partial<User> = {
+@@ -56,17 +65,72 @@ function notify(event: string, session: Session | null) {
+   for (const l of listeners) l(event, session);
+ }
+ 
++/** The real newsroom client, or null when it cannot even be constructed. */
++function newsroom() {
++  try {
++    return newsroomClient();
++  } catch {
++    return null;
++  }
++}
++
+ const auth = {
+   async getSession() {
++    // A real session (kept fresh by supabase-js) comes first; the demo session
++    // is what is left when there is no signed-in newsroom account.
++    const client = newsroom();
++    if (client) {
++      try {
++        const { data, error } = await client.auth.getSession();
++        if (!error && data.session) return { data: { session: data.session }, error: null as { message: string } | null };
++      } catch {
++        /* newsroom unreachable — fall through to the demo session */
++      }
++    }
+     return { data: { session: readSession() }, error: null as { message: string } | null };
+   },
+ 
+   onAuthStateChange(cb: Listener) {
+     listeners.add(cb);
+-    return { data: { subscription: { unsubscribe: () => listeners.delete(cb) } } };
++    let unsubscribeReal = () => {};
++    const client = newsroom();
++    if (client) {
++      try {
++        const { data } = client.auth.onAuthStateChange((event, session) => cb(event, session));
++        unsubscribeReal = data.subscription.unsubscribe;
++      } catch {
++        /* demo events only */
++      }
++    }
++    return {
++      data: {
++        subscription: {
++          unsubscribe: () => {
++            unsubscribeReal();
++            listeners.delete(cb);
++          },
++        },
++      },
++    };
+   },
+ 
+   async signInWithPassword({ email, password }: { email: string; password: string }) {
++    // The shared newsroom first: a real account signs in there, and every save
++    // from then on reaches the desk the news app reads.
++    const client = newsroom();
++    if (client) {
++      try {
++        const { data, error } = await client.auth.signInWithPassword({ email, password });
++        if (!error && data.session) {
++          notify('SIGNED_IN', data.session);
++          save();
++          return { data: { session: data.session, user: data.user }, error: null as { message: string } | null };
++        }
++      } catch {
++        /* newsroom unreachable — the local accounts still work */
++      }
++    }
++    // Browser-local demo accounts: the desk stays usable offline.
+     const store = getStore();
+     const cleanEmail = email.trim().toLowerCase();
+     const cred = store.authUsers.find((u) => u.email.toLowerCase() === cleanEmail);
+@@ -80,13 +144,38 @@ const auth = {
+   },
+ 
+   async signOut() {
++    const client = newsroom();
++    if (client) {
++      try {
++        await client.auth.signOut();
++      } catch {
++        /* nothing to sign out of */
++      }
++    }
+     writeSession(null);
+     notify('SIGNED_OUT', null);
+     return { error: null };
+   },
+ 
+-  async setSession({ access_token }: { access_token: string; refresh_token: string }) {
+-    const userId = access_token.startsWith('demo-token-') ? access_token.slice('demo-token-'.length) : null;
++  async setSession({ access_token, refresh_token }: { access_token: string; refresh_token: string }) {
++    // Google sign-in hands over a real Supabase session.
++    if (!isDemoToken(access_token)) {
++      const client = newsroom();
++      if (client) {
++        try {
++          const { data, error } = await client.auth.setSession({ access_token, refresh_token });
++          if (!error && data.session) {
++            notify('SIGNED_IN', data.session);
++            save();
++            return { data: { session: data.session }, error: null as { message: string } | null };
++          }
++        } catch {
++          /* fall through to the demo interpretation below */
++        }
++      }
++      return { data: { session: null }, error: { message: 'Invalid session token' } };
++    }
++    const userId = access_token.slice('demo-token-'.length);
+     const store = getStore();
+     const member = userId ? store.team.find((m) => m.user_id === userId) : null;
+     if (!member) return { data: { session: null }, error: { message: 'Invalid session token' } };
+diff --git a/src/lib/videoThumb.ts b/src/lib/videoThumb.ts
+new file mode 100644
+index 0000000..769b5b1
+--- /dev/null
++++ b/src/lib/videoThumb.ts
+@@ -0,0 +1,76 @@
++/**
++ * Generate a thumbnail frame from a video file by capturing a frame
++ * with a hidden <video> element and drawing it to a canvas.
++ * Returns a Blob (JPEG) to upload as a real file. Falls back to null if
++ * the video can't be decoded.
++ */
++export async function generateVideoThumb(file: File): Promise<Blob | null> {
++  // Only attempt for video files
++  if (!file.type.startsWith('video/')) return null;
++
++  // Use a modest resolution for the thumbnail
++  const WIDTH = 480;
++  const seekTime = 0.5; // seek to 0.5 seconds in for a representative frame
++
++  return new Promise<Blob | null>((resolve) => {
++    const url = URL.createObjectURL(file);
++    const video = document.createElement('video');
++    video.preload = 'metadata';
++    video.muted = true;
++    video.playsInline = true;
++    video.src = url;
++
++    let settled = false;
++    const cleanup = () => {
++      URL.revokeObjectURL(url);
++      video.removeAttribute('src');
++      video.load();
++    };
++
++    const fail = () => {
++      if (settled) return;
++      settled = true;
++      cleanup();
++      resolve(null);
++    };
++
++    // Safety: don't wait forever
++    const timeout = setTimeout(fail, 10000);
++
++    video.onloadeddata = () => {
++      // Seek to a frame early in the video
++      try {
++        video.currentTime = Math.min(seekTime, (video.duration || seekTime) * 0.1);
++      } catch {
++        fail();
++      }
++    };
++
++    video.onseeked = () => {
++      clearTimeout(timeout);
++      if (settled) return;
++      try {
++        const canvas = document.createElement('canvas');
++        const ratio = video.videoHeight / video.videoWidth || 0.5625;
++        canvas.width = WIDTH;
++        canvas.height = Math.round(WIDTH * ratio);
++        const ctx = canvas.getContext('2d');
++        if (!ctx) { fail(); return; }
++        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
++        canvas.toBlob((blob) => {
++          if (settled) return;
++          settled = true;
++          cleanup();
++          resolve(blob);
++        }, 'image/jpeg', 0.8);
++      } catch {
++        fail();
++      }
++    };
++
++    video.onerror = () => {
++      clearTimeout(timeout);
++      fail();
++    };
++  });
++}
+diff --git a/src/pages/Login.tsx b/src/pages/Login.tsx
+index b3da247..5f17378 100644
+--- a/src/pages/Login.tsx
++++ b/src/pages/Login.tsx
+@@ -273,7 +273,9 @@ export default function Login() {
+             <div className="mt-6 rounded-xl border border-line bg-paper p-4 text-sm">
+               <p className="font-bold text-ink">Owner desk account</p>
+               <p className="mt-1 text-[13.5px] text-muted">
+-                Kabelo Zwelibuyile Hlongwane — full publish, layout, ads, analytics and media access.
++                Kabelo Zwelibuyile Hlongwane — full publish, layout, ads, analytics and media access. A newsroom account
++                (for example admin@180news.co.za) signs in the same way when the shared newsroom is reachable; this local
++                account works offline.
+               </p>
+               <dl className="mt-2 space-y-1 text-[13.5px]">
+                 <div className="flex gap-2">
+-- 
+2.39.5
+

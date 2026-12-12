@@ -1,0 +1,1062 @@
+From f3185a2058effbac1a211479aec6348c6c59d6ef Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 09:51:21 +0000
+Subject: [PATCH 1/2] ci: temporary newsroom API probe
+
+---
+ .github/workflows/newsroom-probe.yml | 29 ++++++++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+ create mode 100644 .github/workflows/newsroom-probe.yml
+
+diff --git a/.github/workflows/newsroom-probe.yml b/.github/workflows/newsroom-probe.yml
+new file mode 100644
+index 0000000..94dabaa
+--- /dev/null
++++ b/.github/workflows/newsroom-probe.yml
+@@ -0,0 +1,29 @@
++name: newsroom-probe
++on: workflow_dispatch
++jobs:
++  probe:
++    runs-on: ubuntu-latest
++    steps:
++      - name: Probe the newsroom public API
++        run: |
++          set -u
++          BASE='https://javkaoplhtexqslyphqe.supabase.co'
++          ANON='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imphdmthb3BsaHRleHFzbHlwaHFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAxNTYwNTIsImV4cCI6MjEwNTczMjA1Mn0.hQohGkYy6f6UcYd8oNuaU29iRfxljrF0zDG5xqJSXEM'
++          echo '=== edge: ping ==='
++          curl -sS -i --max-time 25 "$BASE/functions/v1/newsroom-public?resource=ping" | head -30
++          echo '=== edge: homepage ==='
++          curl -sS -o /tmp/hp.json -w 'status=%{http_code} type=%{content_type} bytes=%{size_download}\n' --max-time 30 "$BASE/functions/v1/newsroom-public?resource=homepage"
++          head -c 500 /tmp/hp.json; echo
++          echo '=== edge: homepage-layout ==='
++          curl -sS -o /tmp/hl.json -w 'status=%{http_code} bytes=%{size_download}\n' --max-time 30 "$BASE/functions/v1/newsroom-public?resource=homepage-layout"
++          head -c 300 /tmp/hl.json; echo
++          echo '=== edge: ads ==='
++          curl -sS -o /tmp/ad.json -w 'status=%{http_code} bytes=%{size_download}\n' --max-time 30 "$BASE/functions/v1/newsroom-public?resource=ads"
++          head -c 300 /tmp/ad.json; echo
++          echo '=== edge preflight CORS ==='
++          curl -sS -i -X OPTIONS --max-time 25 "$BASE/functions/v1/newsroom-public?resource=homepage" -H 'Origin: https://www.180news.co.za' -H 'Access-Control-Request-Method: GET' | head -20
++          echo '=== rest: rpc homepage with anon ==='
++          curl -sS -o /tmp/rpc.json -w 'status=%{http_code}\n' --max-time 30 -X POST "$BASE/rest/v1/rpc/newsroom_public_homepage" -H "apikey: $ANON" -H 'Content-Type: application/json' -H 'Origin: https://www.180news.co.za'
++          head -c 300 /tmp/rpc.json; echo
++          echo '=== rest CORS headers ==='
++          curl -sS -i -o /dev/null -D - --max-time 30 -X POST "$BASE/rest/v1/rpc/newsroom_public_homepage" -H "apikey: $ANON" -H 'Content-Type: application/json' -H 'Origin: https://www.180news.co.za' | grep -i -E 'access-control|content-type' || true
+-- 
+2.39.5
+
+
+From d4814c85577b0c5ff2a3772933f120e23e005c69 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.local>
+Date: Sat, 12 Dec 2026 10:31:30 +0000
+Subject: [PATCH 2/2] Wire the newsroom read path: CMS stories, layout and ads
+ drive the app
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- lib/newsroom.ts reads the newsroom behind cms.180news.co.za: published
+  stories, homepage layout, ads and settings in one call (edge function
+  first, direct PostgREST as the fallback), plus view tracking per story.
+- control merges those stories into what the app shows alongside this
+  device's own and the published.json file, lets the newsroom's contact
+  details, crawl line, ad switch and adverts override the device's, and
+  follows the CMS's homepage layout for which sections appear and in what
+  order (listings keep their place at the end).
+- Home renders the sections in that order — World and Africa still share
+  one row, wherever the layout puts them — and Story counts reads back to
+  the newsroom's analytics.
+- ReadersPublishing says how many stories are live from the newsroom.
+---
+ src/components/ReadersPublishing.tsx |   8 +-
+ src/lib/control.tsx                  | 135 +++++++---
+ src/lib/newsroom.ts                  | 331 +++++++++++++++++++++++++
+ src/pages/Home.tsx                   | 354 ++++++++++++++++-----------
+ src/pages/Story.tsx                  |   5 +
+ 5 files changed, 658 insertions(+), 175 deletions(-)
+ create mode 100644 src/lib/newsroom.ts
+
+diff --git a/src/components/ReadersPublishing.tsx b/src/components/ReadersPublishing.tsx
+index 7974d27..598cfc9 100644
+--- a/src/components/ReadersPublishing.tsx
++++ b/src/components/ReadersPublishing.tsx
+@@ -47,9 +47,11 @@ export function ReadersPublishing() {
+             ? 'Checking what readers on other devices can see…'
+             : readers.state === 'error'
+               ? 'What readers on other devices see could not be checked just now.'
+-              : readers.live === 0
+-                ? 'Readers on other devices do not see any 180news articles yet.'
+-                : `Readers on every device see ${count(readers.live, '180news article', '180news articles')}${readers.sentAt ? `, as sent on ${fullDate(readers.sentAt)}` : ''}.`}{' '}
++              : readers.live === 0 && readers.deskLive > 0
++                ? `Readers on every device see ${count(readers.deskLive, '180news story', '180news stories')} from the newsroom, live as the CMS publishes them.`
++                : readers.live === 0
++                  ? 'Readers on other devices do not see any 180news articles yet.'
++                  : `Readers on every device see ${count(readers.live, '180news article', '180news articles')}${readers.sentAt ? `, as sent on ${fullDate(readers.sentAt)}` : ''}.${readers.deskLive > 0 ? ` Plus ${count(readers.deskLive, 'story', 'stories')} live from the newsroom.` : ''}`}{' '}
+           {readers.state !== 'loading' && (waiting > 0 ? `Waiting on this device: ${parts.join(', ')}.` : readers.live > 0 ? 'Nothing on this device is waiting to go to them.' : '')}
+         </p>
+         <p className="mt-2 max-w-[78ch] text-[14.5px] leading-relaxed text-body">
+diff --git a/src/lib/control.tsx b/src/lib/control.tsx
+index e3953f5..c414cd8 100644
+--- a/src/lib/control.tsx
++++ b/src/lib/control.tsx
+@@ -4,6 +4,8 @@ import { OWN_SOURCE, PUBLISHERS, SECTIONS, SECTION_BY_ID, isListingSection } fro
+ import type { Listing, MediaRef, NewsItem, SectionDef, SectionId } from './feed/types'
+ import { cleanLinks } from './links'
+ import { MEDIA_LIMITS, clearAllMedia, deleteMedia, isMediaId, sweepMedia } from './media'
++import { loadNewsroom } from './newsroom'
++import type { NewsroomDesk } from './newsroom'
+ 
+ /**
+  * Owner controls and reader-written articles.
+@@ -73,6 +75,8 @@ export interface Article {
+   pinned: boolean
+   /** Shown in the headline news at the top of the front page. */
+   headline: boolean
++  /** Read from the newsroom behind cms.180news.co.za rather than written here. */
++  fromNewsroom?: true
+ }
+ 
+ export type ArticleInput = Pick<Article, 'title' | 'summary' | 'body' | 'author' | 'section' | 'image' | 'media' | 'links' | 'tags' | 'publishAt' | 'listing'> &
+@@ -443,6 +447,8 @@ export interface ReadersStatus {
+   state: 'loading' | 'ready' | 'error'
+   /** Articles all readers see now, and when that set was sent. */
+   live: number
++  /** Stories readers see because the newsroom serves them, independent of this device. */
++  deskLive: number
+   sentAt: number | null
+   /** What a site update sent from this device would change for them. */
+   added: number
+@@ -531,8 +537,14 @@ export function ControlProvider({ children }: { children: ReactNode }) {
+   const articlesRef = useRef(articles)
+   const adsRef = useRef(ads)
+ 
+-  // The articles that ship with the site, and the ones among them this device has deleted since.
+-  const [site, setSite] = useState<{ state: ReadersStatus['state']; articles: Article[]; sentAt: number | null }>({ state: 'loading', articles: [], sentAt: null })
++  // The articles that ship with the site, the newsroom read behind cms.180news.co.za,
++  // and the ones among them this device has deleted since.
++  const [site, setSite] = useState<{ state: ReadersStatus['state']; articles: Article[]; sentAt: number | null; desk: NewsroomDesk | null }>({
++    state: 'loading',
++    articles: [],
++    sentAt: null,
++    desk: null,
++  })
+   const [removed, setRemoved] = useState<string[]>(() => {
+     const stored = readJson(REMOVED_KEY)
+     return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : []
+@@ -550,42 +562,71 @@ export function ControlProvider({ children }: { children: ReactNode }) {
+ 
+   useEffect(() => {
+     let cancelled = false
+-    // The front page waits for this small file, so a stalled connection must not hold it up for long.
++    // The front page waits for its own articles and the newsroom read, so a stalled
++    // connection must not hold it up for long. The two are asked in parallel: the
++    // newsroom answers from the edge function or straight from PostgREST, whichever
++    // is up, and the file ships with the site as the fallback either way.
+     const giveUp = new AbortController()
+-    const timer = window.setTimeout(() => giveUp.abort(), 5000)
+-    fetch(PUBLISHED_URL, { cache: 'no-cache', signal: giveUp.signal })
++    const timer = window.setTimeout(() => giveUp.abort(), 8_000)
++    const file = fetch(PUBLISHED_URL, { cache: 'no-cache', signal: giveUp.signal })
+       .then((res) => (res.ok && (res.headers.get('content-type') ?? '').includes('json') ? res.json() : Promise.reject(new Error('unavailable'))))
+-      .then((data: unknown) => {
+-        if (cancelled) return
+-        const file = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>
+-        const sent = typeof file.exportedAt === 'string' ? Date.parse(file.exportedAt) : NaN
+-        const list = cleanArticles(file.articles).map(forReaders)
+-        setSite({ state: 'ready', articles: list, sentAt: Number.isNaN(sent) ? null : sent })
+-        // A deletion is finished once the site no longer carries the article.
+-        const still = removedRef.current.filter((id) => list.some((a) => a.id === id))
+-        if (still.length !== removedRef.current.length) commitRemoved(still)
+-      })
+-      .catch(() => {
+-        if (!cancelled) setSite((prev) => ({ ...prev, state: 'error' }))
+-      })
+-      .finally(() => window.clearTimeout(timer))
++      .catch(() => null)
++    const newsroom = loadNewsroom().catch(() => null)
++    void Promise.all([file, newsroom]).then(([data, desk]) => {
++      if (cancelled) return
++      const record = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>
++      const sent = typeof record.exportedAt === 'string' ? Date.parse(record.exportedAt) : NaN
++      const list = data ? cleanArticles(record.articles).map(forReaders) : []
++      setSite({ state: data || desk ? 'ready' : 'error', articles: list, sentAt: Number.isNaN(sent) ? null : sent, desk })
++      // A deletion is finished once the site no longer carries the article.
++      const still = removedRef.current.filter((id) => list.some((a) => a.id === id))
++      if (still.length !== removedRef.current.length) commitRemoved(still)
++    })
+     return () => {
+       cancelled = true
+       window.clearTimeout(timer)
+     }
+   }, [commitRemoved])
+ 
+-  // What the app shows: this device's articles, and the site's own wherever this device holds no copy.
++  // What the app shows: this device's articles, the site's own wherever this device
++  // holds no copy, and the newsroom's published stories behind both.
+   const shownArticles = useMemo(() => {
++    const titleKey = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, '')
+     const here = new Set(articles.map((a) => a.id))
++    const titles = new Set(articles.map((a) => titleKey(a.title)))
+     // Only one article leads the front page: one chosen on this device comes before the site's.
+     const leads = articles.some((a) => a.pinned && !a.hidden && (a.publishAt ?? 0) <= liveAt)
+-    const fromSite = site.articles.filter((a) => !here.has(a.id) && !removed.includes(a.id)).map((a) => (leads && a.pinned ? { ...a, pinned: false } : a))
+-    return fromSite.length ? [...articles, ...fromSite] : articles
+-  }, [articles, site.articles, removed, liveAt])
+-
+-  // What a site update would carry to all readers: everything live here. Hidden and still-scheduled articles stay behind.
+-  const outgoing = useMemo(() => shownArticles.filter((a) => !a.hidden && (a.publishAt ?? 0) <= liveAt).map(forReaders), [shownArticles, liveAt])
++    const fromSite = site.articles
++      .filter((a) => !here.has(a.id) && !titles.has(titleKey(a.title)) && !removed.includes(a.id))
++      .map((a) => (leads && a.pinned ? { ...a, pinned: false } : a))
++    const base = fromSite.length ? [...articles, ...fromSite] : articles
++    const deskArticles = site.desk?.articles ?? []
++    if (!deskArticles.length) return base
++    const taken = new Set(base.map((a) => a.id))
++    const seenTitles = new Set(base.map((a) => titleKey(a.title)))
++    let pinnedTaken = base.some((a) => a.pinned)
++    const fromDesk: Article[] = []
++    for (const article of deskArticles) {
++      const key = titleKey(article.title)
++      if (taken.has(article.id) || seenTitles.has(key) || removed.includes(article.id)) continue
++      taken.add(article.id)
++      seenTitles.add(key)
++      // One lead on the front page: a device's choice first, then the newsroom's.
++      if (article.pinned && (leads || pinnedTaken)) fromDesk.push({ ...article, pinned: false })
++      else {
++        if (article.pinned) pinnedTaken = true
++        fromDesk.push(article)
++      }
++    }
++    return fromDesk.length ? [...base, ...fromDesk] : base
++  }, [articles, site.articles, site.desk, removed, liveAt])
++
++  // What a site update would carry to all readers: everything live here. Hidden and still-scheduled
++  // articles stay behind, and the newsroom's own stories reach readers on their own.
++  const outgoing = useMemo(
++    () => shownArticles.filter((a) => !a.fromNewsroom && !a.hidden && (a.publishAt ?? 0) <= liveAt).map(forReaders),
++    [shownArticles, liveAt],
++  )
+ 
+   const readers = useMemo<ReadersStatus>(() => {
+     const current = new Map(site.articles.map((a) => [a.id, a]))
+@@ -594,6 +635,7 @@ export function ControlProvider({ children }: { children: ReactNode }) {
+     return {
+       state: site.state,
+       live: site.articles.length,
++      deskLive: site.desk?.articles.length ?? 0,
+       sentAt: site.sentAt,
+       added: outgoing.filter((a) => !current.has(a.id)).length,
+       changed: outgoing.filter((a) => {
+@@ -808,11 +850,46 @@ export function ControlProvider({ children }: { children: ReactNode }) {
+     [commitArticles, commitSettings, commitAds],
+   )
+ 
+-  const sections = useMemo(() => SECTIONS.filter((s) => !settings.hiddenSections.includes(s.id)), [settings.hiddenSections])
++  // The newsroom's own copy of what the public site should show wins over this
++  // device's settings: contact details, the crawl line and the advert switch are
++  // the CMS's to set, while everything kept on this device still applies.
++  const publicSettings = useMemo<Settings>(() => {
++    const desk = site.desk
++    if (!desk) return settings
++    const rank = desk.layout ? new Set(desk.layout) : null
++    return {
++      ...settings,
++      // A section the CMS keeps off its homepage stays off here too.
++      ...(rank
++        ? { hiddenSections: SECTIONS.filter((s) => !isListingSection(s.id) && !rank.has(s.id)).map((s) => s.id) }
++        : {}),
++      ...(desk.contact.email ? { email: desk.contact.email } : {}),
++      ...(desk.contact.phone ? { phone: desk.contact.phone } : {}),
++      ...(desk.contact.ads_phone ? { adPhone: desk.contact.ads_phone } : {}),
++      ...(desk.crawlMessage ? { crawlMessage: desk.crawlMessage } : {}),
++      adsOn: settings.adsOn && desk.adsEnabled,
++    }
++  }, [settings, site.desk])
++
++  // The CMS's adverts fill their slots; a slot it has not sold falls back to this device's.
++  const publicAds = useMemo<Record<AdSlotId, Ad>>(() => (site.desk ? { ...ads, ...site.desk.ads } : ads), [ads, site.desk])
++
++  const sections = useMemo(() => {
++    const visible = SECTIONS.filter((s) => !publicSettings.hiddenSections.includes(s.id))
++    const layout = site.desk?.layout
++    if (!layout) return visible
++    // The CMS's homepage layout also decides the order the sections appear in.
++    const rank = new Map(layout.map((id, index) => [id, index]))
++    const ordered = visible
++      .filter((s) => rank.has(s.id))
++      .sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0))
++    const listings = visible.filter((s) => isListingSection(s.id))
++    return [...ordered, ...listings]
++  }, [publicSettings.hiddenSections, site.desk])
+ 
+   const value = useMemo<ControlValue>(
+-    () => ({ settings, sections, update, resetSettings, articles, shownArticles, readers, readerState, exportForReaders, adoptSiteArticles, liveAt, publishNow, renameTag, removeTag, ads, saveAd, saveArticle, patchArticle, removeArticle, exportData, importData }),
+-    [settings, sections, update, resetSettings, articles, shownArticles, readers, readerState, exportForReaders, adoptSiteArticles, liveAt, publishNow, renameTag, removeTag, ads, saveAd, saveArticle, patchArticle, removeArticle, exportData, importData],
++    () => ({ settings: publicSettings, sections, update, resetSettings, articles, shownArticles, readers, readerState, exportForReaders, adoptSiteArticles, liveAt, publishNow, renameTag, removeTag, ads: publicAds, saveAd, saveArticle, patchArticle, removeArticle, exportData, importData }),
++    [publicSettings, sections, update, resetSettings, articles, shownArticles, readers, readerState, exportForReaders, adoptSiteArticles, liveAt, publishNow, renameTag, removeTag, publicAds, saveAd, saveArticle, patchArticle, removeArticle, exportData, importData],
+   )
+ 
+   return <ControlContext.Provider value={value}>{children}</ControlContext.Provider>
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+new file mode 100644
+index 0000000..8c1a999
+--- /dev/null
++++ b/src/lib/newsroom.ts
+@@ -0,0 +1,331 @@
++/**
++ * The newsroom behind cms.180news.co.za.
++ *
++ * The CMS publishes to the Supabase newsroom, which serves a public homepage
++ * payload: every published story, the lead and headline placements, the
++ * section blocks, the adverts, the crawl line and the contact details. This
++ * module reads that payload and maps it into the shapes the app already uses,
++ * so a change on the desk reaches every reader without a site rebuild.
++ *
++ * The newsroom-public edge function is asked first (it also carries the
++ * section layout). When it cannot be reached, the same homepage payload is
++ * read straight from PostgREST with the public anon key — the layout only
++ * exists on the edge function, so it is dropped rather than guessed, and the
++ * articles, adverts and contact details still arrive.
++ */
++import type { Ad, AdSlotId, Article } from './control'
++import { SECTION_BY_ID, isListingSection } from './feed/sources'
++import type { SectionId } from './feed/types'
++
++/** Supabase project behind the newsroom (public endpoints only). */
++const PROJECT = 'javkaoplhtexqslyphqe'
++const EDGE = `https://${PROJECT}.supabase.co/functions/v1/newsroom-public`
++const REST = `https://${PROJECT}.supabase.co/rest/v1`
++/** The legacy anon key: a public credential by design, safe in browser code. */
++const ANON_KEY =
++  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imphdmthb3BsaHRleHFzbHlwaHFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAxNTYwNTIsImV4cCI6MjEwNTczMjA1Mn0.hQohGkYy6f6UcYd8oNuaU29iRfxljrF0zDG5xqJSXEM'
++/** Where the CMS serves its own images from; some stories store root-relative paths. */
++const CMS_ORIGIN = 'https://cms.180news.co.za'
++
++const FETCH_TIMEOUT_MS = 9_000
++const LAYOUT_TIMEOUT_MS = 6_000
++/** Enough for the front page and every section block, without dragging the whole archive in. */
++const MAX_ARTICLES = 60
++
++const TITLE_MAX = 140
++const SUMMARY_MAX = 300
++const BODY_MAX = 20_000
++const AUTHOR_MAX = 60
++const TAG_MAX = 24
++const TAG_LIMIT = 5
++
++/** Everything the app takes from the newsroom in one read. */
++export interface NewsroomDesk {
++  /** Published stories, newest first, in the app's own article shape. */
++  articles: Article[]
++  /** Front-page section order and visibility as the CMS has it, when available. */
++  layout: SectionId[] | null
++  /** Adverts by slot; the CMS's copy wins over the one held on this device. */
++  ads: Partial<Record<AdSlotId, Ad>>
++  /** The CMS's master switch for every advert. */
++  adsEnabled: boolean
++  contact: { email?: string; phone?: string; ads_phone?: string }
++  /** The line the CMS runs at the head of the crawl. */
++  crawlMessage: string | null
++}
++
++function timeoutSignal(ms: number): AbortSignal {
++  if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms)
++  const controller = new AbortController()
++  setTimeout(() => controller.abort(), ms)
++  return controller.signal
++}
++
++const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
++
++/** Root-relative CMS image paths become absolute; anything else is kept only as http(s). */
++function absoluteImage(value: unknown): string | undefined {
++  if (typeof value !== 'string') return undefined
++  const url = value.trim()
++  if (!url) return undefined
++  if (/^https?:\/\//i.test(url)) return url
++  if (url.startsWith('/')) return `${CMS_ORIGIN}${url}`
++  return undefined
++}
++
++function cleanUrl(value: unknown): string {
++  if (typeof value !== 'string') return ''
++  let raw = value.trim()
++  if (!raw) return ''
++  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) raw = `https://${raw}`
++  return /^https?:\/\//i.test(raw) ? raw : ''
++}
++
++function cleanTags(value: unknown): string[] {
++  if (!Array.isArray(value)) return []
++  const out: string[] = []
++  for (const entry of value) {
++    if (typeof entry !== 'string') continue
++    const tag = entry.replace(/[#/\\?%]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, TAG_MAX)
++    if (tag && !out.some((t) => t.toLowerCase() === tag.toLowerCase())) out.push(tag)
++    if (out.length >= TAG_LIMIT) break
++  }
++  return out
++}
++
++function parseTime(value: unknown): number | null {
++  if (typeof value !== 'string' || !value) return null
++  const parsed = Date.parse(value.endsWith('Z') || /[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`)
++  return Number.isFinite(parsed) ? parsed : null
++}
++
++/** YouTube and Facebook addresses ride along as links; the story page embeds them. */
++function cleanLinks(media: unknown, extra: unknown): string[] {
++  const out: string[] = []
++  const add = (value: unknown) => {
++    const url = cleanUrl(value)
++    if (url && /(?:youtube\.com|youtu\.be|facebook\.com|fb\.watch)/i.test(url) && !out.includes(url)) out.push(url)
++  }
++  if (Array.isArray(media)) {
++    for (const clip of media) {
++      if (!clip || typeof clip !== 'object' || Array.isArray(clip)) continue
++      const item = clip as Record<string, unknown>
++      const id = typeof item.youtube_id === 'string' ? item.youtube_id : typeof item.youtubeId === 'string' ? item.youtubeId : ''
++      if (id) add(`https://www.youtube.com/watch?v=${id}`)
++      else add(item.url)
++    }
++  }
++  if (Array.isArray(extra)) for (const entry of extra) add(entry)
++  return out
++}
++
++/**
++ * One published newsroom story in the shape the rest of the app lists and
++ * opens. The id keeps the `my-` prefix every reader-article carries, so the
++ * story page, search, saved stories and the export flow all treat it exactly
++ * like an article written on the desk — which, from the reader's side, it is.
++ */
++export function mapNewsroomArticle(raw: unknown, now = Date.now()): Article | null {
++  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
++  const r = raw as Record<string, unknown>
++  const numericId = typeof r.id === 'number' && Number.isSafeInteger(r.id) ? r.id : null
++  const title = text(r.headline, TITLE_MAX)
++  const body = text(r.body, BODY_MAX) || text(r.summary, BODY_MAX)
++  if (!numericId || numericId < 1 || !title || !body) return null
++
++  const section = typeof r.section === 'string' ? r.section : ''
++  if (!Object.prototype.hasOwnProperty.call(SECTION_BY_ID, section)) return null
++
++  const published = parseTime(r.publish_at)
++  if (published !== null && published > now + 60_000) return null
++
++  const createdAt = parseTime(r.created_at) ?? published ?? now
++  const image = absoluteImage(r.image_url)
++  const links = cleanLinks(r.media, r.links)
++  const tags = cleanTags(r.tags)
++  const placement = typeof r.placement === 'string' ? r.placement : ''
++
++  return {
++    id: `my-cms${numericId}`,
++    title,
++    summary: text(r.summary, SUMMARY_MAX),
++    body,
++    author: text(r.author_name, AUTHOR_MAX) || '180news Newsroom',
++    section: section as SectionId,
++    ...(image ? { image } : {}),
++    ...(links.length ? { links } : {}),
++    ...(tags.length ? { tags } : {}),
++    createdAt,
++    updatedAt: parseTime(r.updated_at) ?? createdAt,
++    hidden: false,
++    pinned: placement === 'main',
++    headline: placement === 'headline',
++    fromNewsroom: true,
++  }
++}
++
++/** Where an advert sits in the app, by the position the CMS files it under. */
++function adTarget(position: string, slot: string): { id: AdSlotId; position: Ad['position'] } | null {
++  if (position === 'leaderboard') return { id: 'banner', position: 'abovemenu' }
++  if (position === 'mid') return { id: 'home', position: 'middle' }
++  if (position === 'bottom') return { id: 'home', position: 'bottom' }
++  if (position === 'top') return { id: 'home', position: 'top' }
++  if (position === 'sidebar' || slot === 'sidebar') return { id: 'article', position: 'below' }
++  if (slot === 'top') return { id: 'header', position: 'header' }
++  if (slot === 'mid') return { id: 'home', position: 'middle' }
++  if (slot === 'bottom') return { id: 'home', position: 'bottom' }
++  if (slot === 'article') return { id: 'article', position: 'inline' }
++  return null
++}
++
++/** The CMS's enabled adverts, one per app slot; the largest wins a contested slot. */
++export function mapNewsroomAds(raw: unknown): Partial<Record<AdSlotId, Ad>> {
++  const out: Partial<Record<AdSlotId, Ad>> = {}
++  if (!Array.isArray(raw)) return out
++  const area = (ad: Ad) => (ad.w ?? 0) * (ad.h ?? 0)
++  for (const entry of raw) {
++    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
++    const r = entry as Record<string, unknown>
++    if (r.enabled !== true) continue
++    const image = absoluteImage(r.image_url)
++    if (!image) continue
++    const target = adTarget(text(r.position, 24), text(r.slot, 24))
++    if (!target) continue
++    const ad: Ad = {
++      enabled: true,
++      position: target.position,
++      image,
++      ...(typeof r.width === 'number' && r.width > 0 ? { w: r.width } : {}),
++      ...(typeof r.height === 'number' && r.height > 0 ? { h: r.height } : {}),
++      name: text(r.advertiser, 80) || text(r.slot_name, 80) || 'Advertisement',
++      url: cleanUrl(r.link_url),
++    }
++    const held = out[target.id]
++    if (!held || area(ad) > area(held)) out[target.id] = { ...ad, position: held ? held.position : ad.position }
++  }
++  return out
++}
++
++/** The CMS's front-page section order; anything the app does not know is ignored. */
++export function mapNewsroomLayout(raw: unknown): SectionId[] | null {
++  if (!Array.isArray(raw)) return null
++  const out: SectionId[] = []
++  for (const entry of raw) {
++    if (typeof entry !== 'string') continue
++    if (!Object.prototype.hasOwnProperty.call(SECTION_BY_ID, entry)) continue
++    if (isListingSection(entry)) continue
++    const id = entry as SectionId
++    if (!out.includes(id)) out.push(id)
++  }
++  return out.length ? out : null
++}
++
++function collectArticles(payload: Record<string, unknown>): Article[] {
++  const found: unknown[] = []
++  const push = (value: unknown) => {
++    if (value) found.push(value)
++  }
++  push(payload.lead)
++  if (Array.isArray(payload.headlines)) for (const entry of payload.headlines) push(entry)
++  if (Array.isArray(payload.latest)) for (const entry of payload.latest) push(entry)
++  if (Array.isArray(payload.sections)) {
++    for (const block of payload.sections) {
++      if (block && typeof block === 'object' && Array.isArray((block as Record<string, unknown>).stories)) {
++        for (const story of (block as Record<string, unknown>).stories as unknown[]) push(story)
++      }
++    }
++  }
++  const seen = new Set<string>()
++  const out: Article[] = []
++  for (const raw of found) {
++    const article = mapNewsroomArticle(raw)
++    if (!article || seen.has(article.id)) continue
++    seen.add(article.id)
++    out.push(article)
++  }
++  out.sort((a, b) => (b.publishAt ?? b.createdAt) - (a.publishAt ?? a.createdAt))
++  return out.slice(0, MAX_ARTICLES)
++}
++
++async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Promise<unknown> {
++  const res = await fetch(url, { ...init, signal: timeoutSignal(timeoutMs), headers: { Accept: 'application/json', ...(init.headers ?? {}) } })
++  if (!res.ok) throw new Error(`Newsroom responded ${res.status}`)
++  const type = res.headers.get('content-type') ?? ''
++  if (!type.includes('json')) throw new Error('Newsroom responded something else')
++  return res.json()
++}
++
++/** The full homepage payload: edge function first, PostgREST with the anon key second. */
++async function fetchHomepage(): Promise<Record<string, unknown> | null> {
++  try {
++    const data = await fetchJson(`${EDGE}?resource=homepage`, { cache: 'no-store' }, FETCH_TIMEOUT_MS)
++    if (data && typeof data === 'object' && !Array.isArray(data)) return data as Record<string, unknown>
++  } catch {
++    /* fall through to the direct read */
++  }
++  try {
++    const data = await fetchJson(
++      `${REST}/rpc/newsroom_public_homepage`,
++      { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: ANON_KEY }, body: '{}' },
++      FETCH_TIMEOUT_MS,
++    )
++    if (data && typeof data === 'object' && !Array.isArray(data)) return data as Record<string, unknown>
++  } catch {
++    /* the newsroom is unreachable: the app carries on with its own sources */
++  }
++  return null
++}
++
++/** The section order the CMS has set. Only the edge function serves it. */
++async function fetchLayout(): Promise<SectionId[] | null> {
++  try {
++    const data = await fetchJson(`${EDGE}?resource=homepage-layout`, { cache: 'no-store' }, LAYOUT_TIMEOUT_MS)
++    return mapNewsroomLayout(data)
++  } catch {
++    return null
++  }
++}
++
++/** Read everything the app takes from the newsroom, or null when it is unreachable. */
++export async function loadNewsroom(): Promise<NewsroomDesk | null> {
++  const [payload, layout] = await Promise.all([fetchHomepage(), fetchLayout()])
++  if (!payload) return null
++
++  const adsEnabled = payload.ads_enabled === true
++  const contact =
++    payload.contact && typeof payload.contact === 'object' && !Array.isArray(payload.contact)
++      ? (payload.contact as Record<string, unknown>)
++      : {}
++  const crawl = payload.crawl && typeof payload.crawl === 'object' && !Array.isArray(payload.crawl) ? (payload.crawl as Record<string, unknown>) : {}
++
++  return {
++    articles: collectArticles(payload),
++    layout,
++    ads: mapNewsroomAds(payload.ads),
++    adsEnabled,
++    contact: {
++      ...(text(contact.email, 120) ? { email: text(contact.email, 120) } : {}),
++      ...(text(contact.phone, 30) ? { phone: text(contact.phone, 30) } : {}),
++      ...(text(contact.ads_phone, 30) ? { ads_phone: text(contact.ads_phone, 30) } : {}),
++    },
++    crawlMessage: typeof crawl.message === 'string' && crawl.message.trim() ? crawl.message.trim() : null,
++  }
++}
++
++/** Counted once per story per session, so the CMS's analytics sees real reads. */
++const counted = new Set<string>()
++
++export function trackNewsroomView(item: string | undefined, path: string): void {
++  const match = item ? /^my-cms(\d+)$/.exec(item) : null
++  if (!match || counted.has(item as string)) return
++  counted.add(item as string)
++  void fetch(`${REST}/rpc/newsroom_track`, {
++    method: 'POST',
++    headers: { 'Content-Type': 'application/json', apikey: ANON_KEY },
++    body: JSON.stringify({ p_article_id: Number(match[1]), p_path: path, p_kind: 'view' }),
++    keepalive: true,
++    signal: AbortSignal.timeout ? AbortSignal.timeout(4_000) : undefined,
++  }).catch(() => {
++    /* a missed count is not worth troubling the reader */
++  })
++}
+diff --git a/src/pages/Home.tsx b/src/pages/Home.tsx
+index 617f54a..8065cd1 100644
+--- a/src/pages/Home.tsx
++++ b/src/pages/Home.tsx
+@@ -1,5 +1,5 @@
+ import { ArrowRight } from 'lucide-react'
+-import { useMemo } from 'react'
++import { Fragment, useMemo } from 'react'
+ import { Link } from 'react-router-dom'
+ import { AdSlot } from '../components/AdSlot'
+ import { FeedsDown, FrontSkeleton } from '../components/Chrome'
+@@ -9,9 +9,9 @@ import { SectionHeading } from '../components/SectionHeading'
+ import { LeadStory, StoryCard, StoryHeadline, StoryRow } from '../components/StoryCard'
+ import { ListingsBand } from '../components/ListingBits'
+ import { RandWatch } from '../components/Widgets'
+-import { HEADLINE_SLOTS } from '../lib/control'
++import { HEADLINE_SLOTS, useControl } from '../lib/control'
+ import { useTitle } from '../lib/extras'
+-import { SECTION_BY_ID, publisherName } from '../lib/feed/sources'
++import { SECTION_BY_ID, isListingSection, publisherName } from '../lib/feed/sources'
+ import type { NewsItem, SectionId } from '../lib/feed/types'
+ import { clock, timeAgo } from '../lib/format'
+ import { FRONT_SECTIONS, diversify, useNews } from '../lib/news/store'
+@@ -116,6 +116,32 @@ function heading(id: SectionId) {
+   return { id: `home-${id}`, title: label, to: `/section/${id}`, moreLabel: `More ${label}` }
+ }
+ 
++type SectionEntry = { kind: 'one'; id: SectionId } | { kind: 'pair'; ids: [SectionId, SectionId] }
++
++/**
++ * The order the sections are rendered in — the CMS's homepage layout when the
++ * newsroom answered, the usual order otherwise. World and Africa share one
++ * row, so they travel together, in whichever order the layout puts them.
++ */
++function orderedEntries(order: SectionId[]): SectionEntry[] {
++  const entries: SectionEntry[] = []
++  const done = new Set<SectionId>()
++  for (const id of order) {
++    if (done.has(id)) continue
++    if (id === 'world' || id === 'africa') {
++      const other: SectionId = id === 'world' ? 'africa' : 'world'
++      const second = order.includes(other) ? other : null
++      done.add(id)
++      if (second) done.add(second)
++      entries.push(second ? { kind: 'pair', ids: [id, second] } : { kind: 'one', id })
++    } else {
++      done.add(id)
++      entries.push({ kind: 'one', id })
++    }
++  }
++  return entries
++}
++
+ function RowList({ items, dark = false }: { items: NewsItem[]; dark?: boolean }) {
+   return (
+     <ul className={`divide-y ${dark ? 'divide-white/20' : 'divide-line'}`}>
+@@ -165,13 +191,188 @@ function Column({ id, block }: { id: SectionId; block: Block }) {
+ export default function Home() {
+   useTitle()
+   const { ready, all, bySection, featured, headlines, status } = useNews()
++  const { sections } = useControl()
+   const page = useMemo(() => compose(bySection, all, headlines, featured), [bySection, all, headlines, featured])
++  // The CMS's homepage layout decides which sections appear, and in what order.
++  const order = useMemo(() => sections.filter((s) => !isListingSection(s.id)).map((s) => s.id), [sections])
++  const entries = useMemo(() => orderedEntries(order), [order])
+ 
+   if (!ready) return <FrontSkeleton />
+   if (all.length === 0 || !page.lead) return <FeedsDown />
+ 
+   const { elections, southAfrica, politics, business, sport, world, africa, tech, life, opinion } = page
+ 
++  /** One section, in whichever place the layout gave it. */
++  const sectionBody = (id: SectionId) => {
++    switch (id) {
++      case 'elections':
++        if (!elections.feature[0]) return null
++        return (
++          <>
++            <section aria-labelledby="home-elections" className="mt-10 border-y border-brand/20 bg-brand-tint py-9 md:mt-12 md:py-11">
++              <div className="wrap">
++                <SectionHeading id="home-elections" title="Elections update" to="/section/elections" moreLabel="See all">
++                  {status.kind === 'live' && (
++                    <span className="mr-auto hidden items-center gap-2 text-[12.5px] font-extrabold uppercase tracking-[0.04em] text-brand sm:inline-flex">
++                      <span className="live-dot size-2 rounded-full bg-brand [--pulse-color:var(--color-brand)]" aria-hidden="true" />
++                      Live
++                    </span>
++                  )}
++                </SectionHeading>
++                <div className="grid items-start gap-x-8 gap-y-7 lg:grid-cols-12">
++                  <div className="lg:col-span-5">
++                    <StoryCard item={elections.feature[0]} size="lg" summary />
++                  </div>
++                  <ul className="grid gap-x-8 border-t border-brand/20 sm:grid-cols-2 lg:col-span-7">
++                    {elections.rest.map((item) => (
++                      <li key={item.id} className="border-b border-brand/20 py-3.5">
++                        <StoryHeadline item={item} />
++                      </li>
++                    ))}
++                  </ul>
++                </div>
++              </div>
++            </section>
++            <AdSlot id="home" at="elections" className="wrap mt-10 md:mt-12" />
++          </>
++        )
++      case 'south-africa':
++        if (!southAfrica.feature[0]) return null
++        return (
++          <section aria-labelledby="home-south-africa" className="wrap mt-12 md:mt-16">
++            <SectionHeading {...heading('south-africa')} />
++            <div className="grid items-start gap-x-8 gap-y-6 lg:grid-cols-12">
++              <div className="lg:col-span-7">
++                <StoryCard item={southAfrica.feature[0]} size="lg" summary />
++              </div>
++              <div className="lg:col-span-5">
++                <RowList items={southAfrica.rest} />
++              </div>
++            </div>
++          </section>
++        )
++      case 'politics':
++        if (!politics.rest.length) return null
++        return (
++          <section aria-labelledby="home-politics" className="wrap mt-12 md:mt-16">
++            <SectionHeading {...heading('politics')} />
++            <CardGrid items={politics.rest} />
++          </section>
++        )
++      case 'business':
++        if (!business.feature[0]) return null
++        return (
++          <>
++            <section aria-labelledby="home-business" className="wrap mt-12 md:mt-16">
++              <SectionHeading {...heading('business')} />
++              <div className="grid items-start gap-x-8 gap-y-8 lg:grid-cols-12">
++                <div className="lg:col-span-5">
++                  <StoryCard item={business.feature[0]} size="lg" summary />
++                </div>
++                <ul className="divide-y divide-line lg:col-span-4">
++                  {business.rest.map((item) => (
++                    <li key={item.id} className="py-3.5 first:pt-0">
++                      <StoryHeadline item={item} />
++                    </li>
++                  ))}
++                </ul>
++                <div className="lg:col-span-3">
++                  <RandWatch />
++                </div>
++              </div>
++            </section>
++            <AdSlot id="home" at="middle" className="wrap mt-12 md:mt-16" />
++          </>
++        )
++      case 'sport':
++        if (!sport.feature[0]) return null
++        return (
++          <section aria-labelledby="home-sport" className="on-dark dot-band mt-12 py-10 text-white md:mt-16 md:py-14">
++            <div className="wrap">
++              <SectionHeading {...heading('sport')} dark />
++              <div className="grid items-start gap-x-8 gap-y-8 lg:grid-cols-12">
++                <div className="lg:col-span-6">
++                  <StoryCard item={sport.feature[0]} size="lg" summary dark />
++                </div>
++                <ul className="grid grid-cols-2 gap-x-4 gap-y-7 sm:gap-x-6 lg:col-span-6">
++                  {sport.rest.map((item) => (
++                    <li key={item.id}>
++                      <StoryCard item={item} size="sm" dark />
++                    </li>
++                  ))}
++                </ul>
++              </div>
++            </div>
++          </section>
++        )
++      case 'world':
++      case 'africa': {
++        // World and Africa share one row, but only for as long as the layout keeps both.
++        const other: SectionId = id === 'world' ? 'africa' : 'world'
++        const ids: SectionId[] = order.includes(other) ? [id, other] : [id]
++        const blocks: Record<'world' | 'africa', Block> = { world, africa }
++        const pick = (x: SectionId) => blocks[x as 'world' | 'africa']
++        if (!ids.some((x) => pick(x).feature.length || pick(x).rest.length)) return null
++        if (ids.length === 1) {
++          return (
++            <div className="wrap mt-12 md:mt-16">
++              <Column id={ids[0]} block={pick(ids[0])} />
++            </div>
++          )
++        }
++        return (
++          <div className="wrap mt-12 grid gap-x-10 gap-y-12 md:mt-16 md:grid-cols-2">
++            <Column id={ids[0]} block={pick(ids[0])} />
++            <Column id={ids[1]} block={pick(ids[1])} />
++          </div>
++        )
++      }
++      case 'tech':
++        if (!tech.rest.length) return null
++        return (
++          <section aria-labelledby="home-tech" className="wrap mt-12 md:mt-16">
++            <SectionHeading {...heading('tech')} />
++            <CardGrid items={tech.rest} />
++          </section>
++        )
++      case 'life':
++        if (!life.rest.length) return null
++        return (
++          <section aria-labelledby="home-life" className="wrap mt-12 md:mt-16">
++            <SectionHeading {...heading('life')} />
++            <CardGrid items={life.rest} />
++          </section>
++        )
++      case 'opinion':
++        if (!opinion.rest.length) return null
++        return (
++          <section aria-labelledby="home-opinion" className="mt-12 bg-wash py-10 md:mt-16 md:py-12">
++            <div className="wrap">
++              <SectionHeading {...heading('opinion')} />
++              <ul className="grid gap-x-8 gap-y-6 sm:grid-cols-2 md:grid-cols-3">
++                {opinion.rest.map((item) => (
++                  <li key={item.id} className="group relative border-l-4 border-brand bg-paper p-5">
++                    <h3 className="text-lg font-extrabold leading-[1.22] tracking-[-0.01em] text-balance">
++                      <Link to={`/story/${item.id}`} className="decoration-brand decoration-2 underline-offset-[3px] after:absolute after:inset-0 after:content-[''] group-hover:underline">
++                        {item.title}
++                      </Link>
++                    </h3>
++                    {item.summary && <p className="mt-2 line-clamp-3 text-[15px] leading-relaxed text-body">{item.summary}</p>}
++                    <p className="mt-3 text-[12.5px] text-muted">
++                      {item.author && <span className="font-bold text-ink">{item.author} · </span>}
++                      <span className="font-extrabold uppercase tracking-[0.04em] text-brand">{publisherName(item.sourceId)}</span>
++                    </p>
++                  </li>
++                ))}
++              </ul>
++            </div>
++          </section>
++        )
++      default:
++        return null
++    }
++  }
++
+   return (
+     <div className="pt-6 md:pt-8">
+       <h1 className="sr-only">180news — top stories</h1>
+@@ -211,146 +412,13 @@ export default function Home() {
+       {/* Lotto results beside the soccer fixtures and scores */}
+       <FrontBoard className="wrap mt-10 md:mt-12" />
+ 
+-      {/* Elections update: tinted band after the headlines */}
+-      {elections.feature[0] && (
+-        <section aria-labelledby="home-elections" className="mt-10 border-y border-brand/20 bg-brand-tint py-9 md:mt-12 md:py-11">
+-          <div className="wrap">
+-            <SectionHeading id="home-elections" title="Elections update" to="/section/elections" moreLabel="See all">
+-              {status.kind === 'live' && (
+-                <span className="mr-auto hidden items-center gap-2 text-[12.5px] font-extrabold uppercase tracking-[0.06em] text-brand sm:inline-flex">
+-                  <span className="live-dot size-2 rounded-full bg-brand [--pulse-color:var(--color-brand)]" aria-hidden="true" />
+-                  Live
+-                </span>
+-              )}
+-            </SectionHeading>
+-            <div className="grid items-start gap-x-8 gap-y-7 lg:grid-cols-12">
+-              <div className="lg:col-span-5">
+-                <StoryCard item={elections.feature[0]} size="lg" summary />
+-              </div>
+-              <ul className="grid gap-x-8 border-t border-brand/20 sm:grid-cols-2 lg:col-span-7">
+-                {elections.rest.map((item) => (
+-                  <li key={item.id} className="border-b border-brand/20 py-3.5">
+-                    <StoryHeadline item={item} />
+-                  </li>
+-                ))}
+-              </ul>
+-            </div>
+-          </div>
+-        </section>
+-      )}
+-
+-      <AdSlot id="home" at="elections" className="wrap mt-10 md:mt-12" />
+-
+-      {/* South Africa: feature + rows */}
+-      {southAfrica.feature[0] && (
+-        <section aria-labelledby="home-south-africa" className="wrap mt-12 md:mt-16">
+-          <SectionHeading {...heading('south-africa')} />
+-          <div className="grid items-start gap-x-8 gap-y-6 lg:grid-cols-12">
+-            <div className="lg:col-span-7">
+-              <StoryCard item={southAfrica.feature[0]} size="lg" summary />
+-            </div>
+-            <div className="lg:col-span-5">
+-              <RowList items={southAfrica.rest} />
+-            </div>
+-          </div>
+-        </section>
+-      )}
+-
+-      {politics.rest.length > 0 && (
+-        <section aria-labelledby="home-politics" className="wrap mt-12 md:mt-16">
+-          <SectionHeading {...heading('politics')} />
+-          <CardGrid items={politics.rest} />
+-        </section>
+-      )}
+-
+-      {/* Business: feature, headlines, rand rates */}
+-      {business.feature[0] && (
+-        <section aria-labelledby="home-business" className="wrap mt-12 md:mt-16">
+-          <SectionHeading {...heading('business')} />
+-          <div className="grid items-start gap-x-8 gap-y-8 lg:grid-cols-12">
+-            <div className="lg:col-span-5">
+-              <StoryCard item={business.feature[0]} size="lg" summary />
+-            </div>
+-            <ul className="divide-y divide-line lg:col-span-4">
+-              {business.rest.map((item) => (
+-                <li key={item.id} className="py-3.5 first:pt-0">
+-                  <StoryHeadline item={item} />
+-                </li>
+-              ))}
+-            </ul>
+-            <div className="lg:col-span-3">
+-              <RandWatch />
+-            </div>
+-          </div>
+-        </section>
+-      )}
+-
+-      <AdSlot id="home" at="middle" className="wrap mt-12 md:mt-16" />
+-
+-      {/* Sport: full-bleed navy band */}
+-      {sport.feature[0] && (
+-        <section aria-labelledby="home-sport" className="on-dark dot-band mt-12 py-10 text-white md:mt-16 md:py-14">
+-          <div className="wrap">
+-            <SectionHeading {...heading('sport')} dark />
+-            <div className="grid items-start gap-x-8 gap-y-8 lg:grid-cols-12">
+-              <div className="lg:col-span-6">
+-                <StoryCard item={sport.feature[0]} size="lg" summary dark />
+-              </div>
+-              <ul className="grid grid-cols-2 gap-x-4 gap-y-7 sm:gap-x-6 lg:col-span-6">
+-                {sport.rest.map((item) => (
+-                  <li key={item.id}>
+-                    <StoryCard item={item} size="sm" dark />
+-                  </li>
+-                ))}
+-              </ul>
+-            </div>
+-          </div>
+-        </section>
+-      )}
+-
+-      {/* World and Africa side by side */}
+-      <div className="wrap mt-12 grid gap-x-10 gap-y-12 md:mt-16 md:grid-cols-2">
+-        <Column id="world" block={world} />
+-        <Column id="africa" block={africa} />
+-      </div>
+-
+-      {tech.rest.length > 0 && (
+-        <section aria-labelledby="home-tech" className="wrap mt-12 md:mt-16">
+-          <SectionHeading {...heading('tech')} />
+-          <CardGrid items={tech.rest} />
+-        </section>
+-      )}
+-
+-      {life.rest.length > 0 && (
+-        <section aria-labelledby="home-life" className="wrap mt-12 md:mt-16">
+-          <SectionHeading {...heading('life')} />
+-          <CardGrid items={life.rest} />
+-        </section>
+-      )}
+-
+-      {/* Opinions: text-led on a tinted band */}
+-      {opinion.rest.length > 0 && (
+-        <section aria-labelledby="home-opinion" className="mt-12 bg-wash py-10 md:mt-16 md:py-12">
+-          <div className="wrap">
+-            <SectionHeading {...heading('opinion')} />
+-            <ul className="grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
+-              {opinion.rest.map((item) => (
+-                <li key={item.id} className="group relative border-l-4 border-brand bg-paper p-5">
+-                  <h3 className="text-lg font-extrabold leading-[1.22] tracking-[-0.01em] text-balance">
+-                    <Link to={`/story/${item.id}`} className="decoration-brand decoration-2 underline-offset-[3px] after:absolute after:inset-0 after:content-[''] group-hover:underline">
+-                      {item.title}
+-                    </Link>
+-                  </h3>
+-                  {item.summary && <p className="mt-2 line-clamp-3 text-[15px] leading-relaxed text-body">{item.summary}</p>}
+-                  <p className="mt-3 text-[12.5px] text-muted">
+-                    {item.author && <span className="font-bold text-ink">{item.author} · </span>}
+-                    <span className="font-extrabold uppercase tracking-[0.04em] text-brand">{publisherName(item.sourceId)}</span>
+-                  </p>
+-                </li>
+-              ))}
+-            </ul>
+-          </div>
+-        </section>
++      {/* The sections themselves, in the order the CMS has them on the homepage. */}
++      {entries.map((entry) =>
++        entry.kind === 'pair' ? (
++          <Fragment key={entry.ids.join('-')}>{sectionBody(entry.ids[0])}</Fragment>
++        ) : (
++          <Fragment key={entry.id}>{sectionBody(entry.id)}</Fragment>
++        ),
+       )}
+ 
+       <ListingsBand className="wrap mt-12 md:mt-16" />
+diff --git a/src/pages/Story.tsx b/src/pages/Story.tsx
+index 451241d..ad85e89 100644
+--- a/src/pages/Story.tsx
++++ b/src/pages/Story.tsx
+@@ -17,6 +17,7 @@ import type { NewsItem } from '../lib/feed/types'
+ import { fullDate, timeAgo } from '../lib/format'
+ import { isCurrent, sortListings } from '../lib/listings'
+ import { useNews } from '../lib/news/store'
++import { trackNewsroomView } from '../lib/newsroom'
+ import { useSaved } from '../lib/saved'
+ 
+ export default function Story() {
+@@ -273,6 +274,10 @@ function OwnArticle({ item }: { item: NewsItem }) {
+ 
+ function StoryView({ item, notice }: { item: NewsItem; notice?: string }) {
+   useTitle(item.title)
++  // A story from the newsroom counts its read back at the CMS, once per session.
++  useEffect(() => {
++    trackNewsroomView(item.id, `/story/${item.id}`)
++  }, [item.id])
+   const { bySection, all, now } = useNews()
+   const publisher = PUBLISHERS[item.sourceId] ?? LISTING_SOURCE_BY_ID[item.sourceId]
+   const source = publisherName(item.sourceId)
+-- 
+2.39.5
+
