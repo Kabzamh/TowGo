@@ -1,0 +1,309 @@
+From 88497dd73fcd4cffc539385b6fb8a28c9276e620 Mon Sep 17 00:00:00 2001
+From: TowGo agent <agent@arena.local>
+Date: Sat, 12 Dec 2026 17:31:11 +0000
+Subject: [PATCH] Add privacy policy and terms of use
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Two new pages at /privacy and /terms, linked from the footer's
+credits bar. The privacy policy is written against what the site
+actually does (POPIA-aware): no accounts or cookies, device-local
+localStorage, the newsletter list, anonymous story/ad counts, and
+every third party the browser talks to — publishers, the rss2json
+relay, Open-Meteo, open.er-api and Supabase — plus the right to
+access, correct or delete your information. The terms cover content
+attribution, acceptable use, the as-is warranty, our own (unlabelled
+network-free) adverts, and South African law.
+---
+ src/App.tsx               |   4 ++
+ src/components/Chrome.tsx |  11 +++-
+ src/pages/Privacy.tsx     | 118 ++++++++++++++++++++++++++++++++++++++
+ src/pages/Terms.tsx       | 106 ++++++++++++++++++++++++++++++++++
+ 4 files changed, 238 insertions(+), 1 deletion(-)
+ create mode 100644 src/pages/Privacy.tsx
+ create mode 100644 src/pages/Terms.tsx
+
+diff --git a/src/App.tsx b/src/App.tsx
+index e48b7e0..b89122b 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -8,6 +8,8 @@ import { ControlProvider } from './lib/control'
+ import { NewsProvider } from './lib/news/store'
+ import { SavedProvider } from './lib/saved'
+ import About from './pages/About'
++import Privacy from './pages/Privacy'
++import Terms from './pages/Terms'
+ import Admin from './pages/Admin'
+ import { AdminAds, AdminScheduled, AdminTags, AdminTeam } from './pages/AdminTools'
+ import Control from './pages/Control'
+@@ -56,6 +58,8 @@ function Shell() {
+           <Route path="/search" element={<Search />} />
+           <Route path="/saved" element={<Saved />} />
+           <Route path="/about" element={<About />} />
++          <Route path="/privacy" element={<Privacy />} />
++          <Route path="/terms" element={<Terms />} />
+           <Route path="/submit" element={<AdminGate area="write"><Submit /></AdminGate>} />
+           <Route path="/control" element={<AdminGate><Control /></AdminGate>} />
+           <Route path="/admin" element={<AdminGate area="account"><Admin /></AdminGate>} />
+diff --git a/src/components/Chrome.tsx b/src/components/Chrome.tsx
+index 2326f18..50e528c 100644
+--- a/src/components/Chrome.tsx
++++ b/src/components/Chrome.tsx
+@@ -172,7 +172,16 @@ export function Footer() {
+ 
+       <div className="border-t border-white/20">
+         <div className="wrap flex flex-col gap-2 py-5 text-[13px] leading-relaxed text-white/75 md:flex-row md:items-center md:justify-between">
+-          <p>© {year} 180news. Headlines, summaries and images belong to their respective publishers.</p>
++          <p>
++            © {year} 180news. Headlines, summaries and images belong to their respective publishers.{' '}
++            <Link to="/privacy" className="underline hover:text-white">
++              Privacy
++            </Link>
++            {' · '}
++            <Link to="/terms" className="underline hover:text-white">
++              Terms
++            </Link>
++          </p>
+           <p>
+             Weather by{' '}
+             <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">
+diff --git a/src/pages/Privacy.tsx b/src/pages/Privacy.tsx
+new file mode 100644
+index 0000000..4ab55e4
+--- /dev/null
++++ b/src/pages/Privacy.tsx
+@@ -0,0 +1,118 @@
++import { useControl } from '../lib/control'
++import { useTitle } from '../lib/extras'
++
++export default function Privacy() {
++  useTitle('Privacy policy')
++  const { settings } = useControl()
++
++  return (
++    <div className="wrap max-w-[980px] pt-7 md:pt-10">
++      <header className="relative border-t border-line pt-4 before:absolute before:-top-px before:left-0 before:h-1.5 before:w-24 before:bg-brand before:content-['']">
++        <h1 className="text-4xl font-black uppercase leading-none tracking-[-0.02em] md:text-5xl">Privacy policy</h1>
++      </header>
++
++      <div className="mt-6 max-w-[68ch] space-y-4 text-[17px] leading-relaxed text-body">
++        <p>
++          180news is a front page for South African and international headlines. This page explains, in plain language, what we collect,
++          what we don't, and what you can do about it. It follows South Africa's Protection of Personal Information Act (POPIA).
++        </p>
++        <p className="text-[15px] text-muted">Effective 12 December 2026.</p>
++      </div>
++
++      <section aria-labelledby="no-accounts" className="mt-10">
++        <h2 id="no-accounts" className="text-2xl font-extrabold tracking-tight">
++          No accounts, no cookies
++        </h2>
++        <p className="mt-3 max-w-[68ch] text-[16px] leading-relaxed text-body">
++          Anyone can read 180news without signing in. We don't set cookies, we don't run advertising networks, and we don't buy or sell
++          personal information. What the site remembers is stored in your own browser (see below) — we can't see it from our side.
++        </p>
++      </section>
++
++      <section aria-labelledby="on-device" className="mt-10">
++        <h2 id="on-device" className="text-2xl font-extrabold tracking-tight">
++          What stays on your device
++        </h2>
++        <ul className="mt-3 max-w-[68ch] list-disc space-y-2 pl-5 text-[16px] leading-relaxed text-body">
++          <li>Your saved stories and your weather city.</li>
++          <li>A copy of the last headlines your browser read, so the page still shows something when a feed is unreachable.</li>
++          <li>Your admin sign-in for this device, if you run the newsroom from it.</li>
++        </ul>
++        <p className="mt-3 max-w-[68ch] text-[16px] leading-relaxed text-body">
++          All of it lives in your browser's local storage. Clearing your browser data removes it completely.
++        </p>
++      </section>
++
++      <section aria-labelledby="newsletter" className="mt-10">
++        <h2 id="newsletter" className="text-2xl font-extrabold tracking-tight">
++          The newsletter
++        </h2>
++        <p className="mt-3 max-w-[68ch] text-[16px] leading-relaxed text-body">
++          If you subscribe, we store your email address and the date you joined, and use it only to send you the 180news briefing. We
++          don't share the list. To change or remove your address, email the newsroom at{' '}
++          <a href={`mailto:${settings.email}`} className="font-semibold text-navy underline">
++            {settings.email}
++          </a>{' '}
++          and we'll take care of it.
++        </p>
++      </section>
++
++      <section aria-labelledby="counts" className="mt-10">
++        <h2 id="counts" className="text-2xl font-extrabold tracking-tight">
++          Anonymous reading counts
++        </h2>
++        <p className="mt-3 max-w-[68ch] text-[16px] leading-relaxed text-body">
++          We count which stories are read and which adverts are seen, so the newsroom knows what people actually open. A count records
++          the story, the page and the time — never your name, email or IP address.
++        </p>
++      </section>
++
++      <section aria-labelledby="third-parties" className="mt-10">
++        <h2 id="third-parties" className="text-2xl font-extrabold tracking-tight">
++          What your browser sends to others
++        </h2>
++        <p className="mt-3 max-w-[68ch] text-[16px] leading-relaxed text-body">
++          To build the front page, your browser talks to a few services. Each of them receives your IP address as part of any web
++          request, and each has its own privacy policy:
++        </p>
++        <ul className="mt-3 max-w-[68ch] list-disc space-y-2 pl-5 text-[16px] leading-relaxed text-body">
++          <li>The publishers themselves, whose RSS feeds supply the headlines — directly, or through the public rss2json.com relay when a direct read is blocked.</li>
++          <li>Open-Meteo, for the weather in the city you chose; and open.er-api.com, for the daily rand reference rates.</li>
++          <li>Supabase, which hosts the newsroom API this site reads from — processing data on our behalf, under our instruction.</li>
++        </ul>
++        <p className="mt-3 max-w-[68ch] text-[16px] leading-relaxed text-body">
++          Sports fixtures and lottery results are fetched by our own server, so those sites don't see your browser. Every story links
++          out to the publisher that reported it — once you follow a link, their site's policy applies, not ours.
++        </p>
++      </section>
++
++      <section aria-labelledby="rights" className="mt-10">
++        <h2 id="rights" className="text-2xl font-extrabold tracking-tight">
++          Your rights
++        </h2>
++        <p className="mt-3 max-w-[68ch] text-[16px] leading-relaxed text-body">
++          Under POPIA you can ask what personal information we hold about you (at the moment, essentially just a newsletter address),
++          have it corrected or deleted, and object to its use. Write to{' '}
++          <a href={`mailto:${settings.email}`} className="font-semibold text-navy underline">
++            {settings.email}
++          </a>{' '}
++          and we'll respond within a reasonable time.
++        </p>
++      </section>
++
++      <section aria-labelledby="changes" className="mt-10 mb-12">
++        <h2 id="changes" className="text-2xl font-extrabold tracking-tight">
++          Changes to this page
++        </h2>
++        <p className="mt-3 max-w-[68ch] text-[16px] leading-relaxed text-body">
++          If what we collect changes, this page changes with it — the effective date at the top shows when it last did. Questions about
++          anything here go to{' '}
++          <a href={`mailto:${settings.email}`} className="font-semibold text-navy underline">
++            {settings.email}
++          </a>
++          .
++        </p>
++      </section>
++    </div>
++  )
++}
+diff --git a/src/pages/Terms.tsx b/src/pages/Terms.tsx
+new file mode 100644
+index 0000000..25b906d
+--- /dev/null
++++ b/src/pages/Terms.tsx
+@@ -0,0 +1,106 @@
++import { Link } from 'react-router-dom'
++import { useControl } from '../lib/control'
++import { useTitle } from '../lib/extras'
++
++export default function Terms() {
++  useTitle('Terms of use')
++  const { settings } = useControl()
++
++  return (
++    <div className="wrap max-w-[980px] pt-7 md:pt-10">
++      <header className="relative border-t border-line pt-4 before:absolute before:-top-px before:left-0 before:h-1.5 before:w-24 before:bg-brand before:content-['']">
++        <h1 className="text-4xl font-black uppercase leading-none tracking-[-0.02em] md:text-5xl">Terms of use</h1>
++      </header>
++
++      <div className="mt-6 max-w-[68ch] space-y-4 text-[17px] leading-relaxed text-body">
++        <p>
++          These terms govern your use of 180news.co.za. By using the site you agree to them. If you don't agree, please don't use the
++          site.
++        </p>
++        <p className="text-[15px] text-muted">Effective 12 December 2026.</p>
++      </div>
++
++      <section aria-labelledby="what-it-is" className="mt-10">
++        <h2 id="what-it-is" className="text-2xl font-extrabold tracking-tight">
++          What 180news is
++        </h2>
++        <p className="mt-3 max-w-[68ch] text-[16px] leading-relaxed text-body">
++          180news is a front page that gathers headlines from South African and international newsrooms and shows how the day is being
++          reported. It is free to read, needs no account, and is meant for personal, non-commercial use.
++        </p>
++      </section>
++
++      <section aria-labelledby="content" className="mt-10">
++        <h2 id="content" className="text-2xl font-extrabold tracking-tight">
++          Headlines and images belong to the publishers
++        </h2>
++        <p className="mt-3 max-w-[68ch] text-[16px] leading-relaxed text-body">
++          Every story, headline, summary and picture belongs to the newsroom that produced it. We show it as their feed supplies it and
++          link straight to their article — that's the deal: you see a preview here, you read the real thing there. Don't republish our
++          pages wholesale, and don't present aggregated headlines as your own reporting.
++        </p>
++      </section>
++
++      <section aria-labelledby="using" className="mt-10">
++        <h2 id="using" className="text-2xl font-extrabold tracking-tight">
++          Using the site
++        </h2>
++        <ul className="mt-3 max-w-[68ch] list-disc space-y-2 pl-5 text-[16px] leading-relaxed text-body">
++          <li>Read, save stories, and share links — that's what it's for.</li>
++          <li>Don't hammer the site or its API with automated requests beyond ordinary reading, and don't try to disrupt it.</li>
++          <li>Don't use the site for anything unlawful, deceptive or harmful.</li>
++        </ul>
++      </section>
++
++      <section aria-labelledby="no-warranty" className="mt-10">
++        <h2 id="no-warranty" className="text-2xl font-extrabold tracking-tight">
++          No warranty
++        </h2>
++        <p className="mt-3 max-w-[68ch] text-[16px] leading-relaxed text-body">
++          The site is provided "as is". We aim to keep headlines accurate and the site available, but we can't promise either: feeds go
++          down, publishers correct stories, and we don't control the sites we link to. Where a publisher's feed can't be reached we show
++          the last copy we have and label it — nothing is invented to fill a gap. Anything you get from linked sites is between you and
++          them.
++        </p>
++      </section>
++
++      <section aria-labelledby="ads" className="mt-10">
++        <h2 id="ads" className="text-2xl font-extrabold tracking-tight">
++          Adverts
++        </h2>
++        <p className="mt-3 max-w-[68ch] text-[16px] leading-relaxed text-body">
++          Adverts on 180news are placed through our own newsroom and are clearly marked. We don't run behavioural advertising networks
++          or sell your attention to third parties — see the{' '}
++          <Link to="/privacy" className="font-semibold text-navy underline">
++            privacy policy
++          </Link>
++          .
++        </p>
++      </section>
++
++      <section aria-labelledby="law" className="mt-10">
++        <h2 id="law" className="text-2xl font-extrabold tracking-tight">
++          Our liability
++        </h2>
++        <p className="mt-3 max-w-[68ch] text-[16px] leading-relaxed text-body">
++          To the extent the law allows (including POPIA and the Consumer Protection Act), 180news and its team aren't liable for losses
++          arising from using the site or the content it aggregates. Nothing in these terms limits liability that can't be limited by
++          South African law. These terms are governed by the laws of South Africa.
++        </p>
++      </section>
++
++      <section aria-labelledby="changes" className="mt-10 mb-12">
++        <h2 id="changes" className="text-2xl font-extrabold tracking-tight">
++          Changes and contact
++        </h2>
++        <p className="mt-3 max-w-[68ch] text-[16px] leading-relaxed text-body">
++          We'll update this page when the terms change; the effective date at the top shows when that last happened. Questions go to{' '}
++          <a href={`mailto:${settings.email}`} className="font-semibold text-navy underline">
++            {settings.email}
++          </a>
++          .
++        </p>
++      </section>
++    </div>
++  )
++}
+-- 
+2.39.5
+
