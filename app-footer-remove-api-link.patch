@@ -1,0 +1,30 @@
+From 14f963faaecae8c4bd523a471e53b7d3f8592c5f Mon Sep 17 00:00:00 2001
+From: TowGo agent <agent@arena.local>
+Date: Sat, 12 Dec 2026 19:01:56 +0000
+Subject: [PATCH] Remove the 180news API link from the footer's Sources list
+
+The Sources column goes back to publishers only. The API stays
+reachable from the About feed-status table and its /api page.
+---
+ src/components/Chrome.tsx | 5 -----
+ 1 file changed, 5 deletions(-)
+
+diff --git a/src/components/Chrome.tsx b/src/components/Chrome.tsx
+index f0bfd74..a16b0f0 100644
+--- a/src/components/Chrome.tsx
++++ b/src/components/Chrome.tsx
+@@ -159,11 +159,6 @@ export function Footer() {
+                 </a>
+               </li>
+             ))}
+-            <li>
+-              <Link to="/api" className={link}>
+-                180news API
+-              </Link>
+-            </li>
+           </ul>
+         </nav>
+ 
+-- 
+2.39.5
+
