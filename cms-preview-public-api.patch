@@ -1,3 +1,13 @@
+From 6a8a83b23b9a09329b72dfd27e133484a11cb581 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.ai>
+Date: Sat, 12 Dec 2026 20:29:08 +0000
+Subject: [PATCH] fix(cms): answer /api/public locally so the live preview
+ works without the edge function
+
+---
+ src/lib/newsroomReadPreview.ts | 153 ++++++++++++++++++++++++++++++---
+ 1 file changed, 139 insertions(+), 14 deletions(-)
+
 diff --git a/src/lib/newsroomReadPreview.ts b/src/lib/newsroomReadPreview.ts
 index 3512f13..5f5ecf5 100644
 --- a/src/lib/newsroomReadPreview.ts
@@ -162,3 +172,6 @@ index 3512f13..5f5ecf5 100644
    }
  
    if (collection) {
+-- 
+2.39.5
+
