@@ -1,0 +1,151 @@
+From 8be924f15d9597255c7963dd91ca97e0a5626816 Mon Sep 17 00:00:00 2001
+From: TowGo agent <agent@arena.local>
+Date: Sat, 12 Dec 2026 19:16:30 +0000
+Subject: [PATCH] Serve robots.txt and a sitemap for Google
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The app had neither file, so /robots.txt and /sitemap.xml fell
+through vercel.json's SPA rewrite into the client-side 404 — any
+sitemap link registered with Google was returning HTML instead of
+XML. public/ now ships a robots.txt that points at the sitemap, and
+a sitemap of the stable indexable pages (home, latest, the twelve
+sections, about, api, privacy, terms).
+---
+ public/robots.txt  |   4 ++
+ public/sitemap.xml | 111 +++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 115 insertions(+)
+ create mode 100644 public/robots.txt
+ create mode 100644 public/sitemap.xml
+
+diff --git a/public/robots.txt b/public/robots.txt
+new file mode 100644
+index 0000000..cca41bd
+--- /dev/null
++++ b/public/robots.txt
+@@ -0,0 +1,4 @@
++User-agent: *
++Allow: /
++
++Sitemap: https://www.180news.co.za/sitemap.xml
+diff --git a/public/sitemap.xml b/public/sitemap.xml
+new file mode 100644
+index 0000000..1251a09
+--- /dev/null
++++ b/public/sitemap.xml
+@@ -0,0 +1,111 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
++  <url>
++    <loc>https://www.180news.co.za/</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>hourly</changefreq>
++    <priority>1.0</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/latest</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>hourly</changefreq>
++    <priority>0.9</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/section/elections</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>hourly</changefreq>
++    <priority>0.8</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/section/south-africa</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>hourly</changefreq>
++    <priority>0.8</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/section/politics</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>hourly</changefreq>
++    <priority>0.8</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/section/business</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>hourly</changefreq>
++    <priority>0.8</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/section/sport</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>hourly</changefreq>
++    <priority>0.8</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/section/world</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>hourly</changefreq>
++    <priority>0.8</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/section/africa</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>hourly</changefreq>
++    <priority>0.8</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/section/tech</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>hourly</changefreq>
++    <priority>0.8</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/section/life</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>hourly</changefreq>
++    <priority>0.8</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/section/opinion</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>hourly</changefreq>
++    <priority>0.8</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/section/vacancies</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.7</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/section/gigs</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.7</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/about</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>monthly</changefreq>
++    <priority>0.5</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/api</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>monthly</changefreq>
++    <priority>0.4</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/privacy</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>yearly</changefreq>
++    <priority>0.3</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/terms</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>yearly</changefreq>
++    <priority>0.3</priority>
++  </url>
++</urlset>
+-- 
+2.39.5
+
