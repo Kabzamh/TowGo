@@ -1,0 +1,175 @@
+From 1612f880d5fe60133a57c614d8a2764a39cf43b4 Mon Sep 17 00:00:00 2001
+From: TowGo agent <agent@arena.local>
+Date: Sat, 12 Dec 2026 17:13:57 +0000
+Subject: [PATCH] Move the newsletter into a full-width band above the footer
+
+The footer now opens with a newsletter strip (slightly lighter navy,
+hairline border) spanning the page: intro on the left, email form on
+the right, stacked on mobile so the sign-up is the first thing
+readers hit. Below it the columns read Brand | Sections | Sources,
+with the Advertise box tucked back under the brand block, and the
+credits bar unchanged.
+---
+ src/components/Chrome.tsx           | 35 ++++++++++----------
+ src/components/NewsletterSignup.tsx | 51 +++++++++++++++--------------
+ 2 files changed, 44 insertions(+), 42 deletions(-)
+
+diff --git a/src/components/Chrome.tsx b/src/components/Chrome.tsx
+index 38da3dd..2326f18 100644
+--- a/src/components/Chrome.tsx
++++ b/src/components/Chrome.tsx
+@@ -78,6 +78,11 @@ export function Footer() {
+   const link = 'inline-flex min-h-9 items-center text-[15px] text-white/85 hover:text-white hover:underline'
+   return (
+     <footer className="on-dark mt-16 bg-navy-deep pb-[calc(82px+env(safe-area-inset-bottom))] text-white md:pb-0">
++      <div className="border-b border-white/15 bg-white/[0.06]">
++        <div className="wrap py-6">
++          <NewsletterSignup />
++        </div>
++      </div>
+       <div className="wrap grid gap-x-10 gap-y-12 py-12 md:grid-cols-12">
+         <div className="md:col-span-4">
+           <Link to="/" aria-label="180news — home" className="inline-block bg-white px-4 py-3">
+@@ -108,6 +113,18 @@ export function Footer() {
+             </ul>
+           </address>
+           <SocialLinks />
++          <div className="mt-4 max-w-sm border border-white/25 bg-white/10 px-4 py-3">
++            <h2 className="flex items-center gap-2.5 text-sm font-black uppercase tracking-[0.06em]">
++              <Megaphone size={17} strokeWidth={2.2} className="shrink-0 text-white/75" aria-hidden="true" />
++              Advertise with us
++            </h2>
++            <p className="text-[15px] text-white/85">
++              Call:{' '}
++              <a href={telHref(settings.adPhone)} className="inline-flex min-h-11 items-center font-bold tabular-nums text-white hover:underline">
++                {settings.adPhone}
++              </a>
++            </p>
++          </div>
+         </div>
+ 
+         <nav aria-label="Footer sections" className="md:col-span-4">
+@@ -151,24 +168,6 @@ export function Footer() {
+           </ul>
+         </nav>
+ 
+-        <div className="md:col-span-7">
+-          <NewsletterSignup />
+-        </div>
+-
+-        <div className="md:col-span-5">
+-          <div className="flex h-full flex-col justify-center border border-white/25 bg-white/10 px-4 py-3">
+-            <h2 className="flex items-center gap-2.5 text-sm font-black uppercase tracking-[0.06em]">
+-              <Megaphone size={17} strokeWidth={2.2} className="shrink-0 text-white/75" aria-hidden="true" />
+-              Advertise with us
+-            </h2>
+-            <p className="text-[15px] text-white/85">
+-              Call:{' '}
+-              <a href={telHref(settings.adPhone)} className="inline-flex min-h-11 items-center font-bold tabular-nums text-white hover:underline">
+-                {settings.adPhone}
+-              </a>
+-            </p>
+-          </div>
+-        </div>
+       </div>
+ 
+       <div className="border-t border-white/20">
+diff --git a/src/components/NewsletterSignup.tsx b/src/components/NewsletterSignup.tsx
+index b164ce8..f2d1d9a 100644
+--- a/src/components/NewsletterSignup.tsx
++++ b/src/components/NewsletterSignup.tsx
+@@ -1,7 +1,8 @@
+ /**
+- * Newsletter sign-up for the footer: posts straight to the newsroom's
+- * public `newsroom_subscriptions` table (RLS allows public inserts).
+- * A hidden honeypot field quietly discards bot submissions.
++ * Newsletter sign-up, shown as a full-width strip above the footer columns:
++ * intro on the left, form on the right (stacked on mobile). Posts straight
++ * to the newsroom's public `newsroom_subscriptions` table (RLS allows
++ * public inserts). A hidden honeypot field quietly discards bot submissions.
+  */
+ import { Check, Mail } from 'lucide-react'
+ import { useState, type FormEvent } from 'react'
+@@ -41,12 +42,12 @@ export function NewsletterSignup() {
+ 
+   if (status === 'done' || status === 'already') {
+     return (
+-      <div className="border border-white/25 bg-white/10 px-4 py-3" role="status">
++      <div role="status">
+         <h2 className="flex items-center gap-2.5 text-sm font-black uppercase tracking-[0.06em]">
+           <Check size={17} strokeWidth={2.4} className="shrink-0 text-white/75" aria-hidden="true" />
+           {status === 'done' ? "You're on the list" : 'Already subscribed'}
+         </h2>
+-        <p className="text-[15px] text-white/85">
++        <p className="mt-1 text-[15px] text-white/85">
+           {status === 'done'
+             ? 'The 180news briefing will land in your inbox.'
+             : 'This email address already receives the 180news briefing.'}
+@@ -56,13 +57,15 @@ export function NewsletterSignup() {
+   }
+ 
+   return (
+-    <div className="border border-white/25 bg-white/10 px-4 py-3">
+-      <h2 className="flex items-center gap-2.5 text-sm font-black uppercase tracking-[0.06em]">
+-        <Mail size={17} strokeWidth={2.2} className="shrink-0 text-white/75" aria-hidden="true" />
+-        Newsletter
+-      </h2>
+-      <p className="text-[15px] text-white/85">The day's top stories, straight to your inbox.</p>
+-      <form onSubmit={submit} className="mt-3 flex flex-wrap gap-2">
++    <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
++      <div className="md:max-w-md">
++        <h2 className="flex items-center gap-2.5 text-sm font-black uppercase tracking-[0.06em]">
++          <Mail size={17} strokeWidth={2.2} className="shrink-0 text-white/75" aria-hidden="true" />
++          Newsletter
++        </h2>
++        <p className="mt-1 text-[15px] text-white/85">The day's top stories, straight to your inbox.</p>
++      </div>
++      <form onSubmit={submit} className="flex w-full flex-wrap gap-2 md:w-auto md:shrink-0">
+         <label className="sr-only" htmlFor="newsletter-email">
+           Email address
+         </label>
+@@ -78,7 +81,7 @@ export function NewsletterSignup() {
+             if (status === 'invalid' || status === 'error') setStatus('idle')
+           }}
+           placeholder="you@example.com"
+-          className="h-11 min-w-0 flex-1 rounded-lg border border-white/30 bg-white px-3.5 text-[15px] text-ink outline-none placeholder:text-muted focus:border-brand focus:ring-2 focus:ring-white/40"
++          className="h-11 min-w-0 flex-1 rounded-lg border border-white/30 bg-white px-3.5 text-[15px] text-ink outline-none placeholder:text-muted focus:border-brand focus:ring-2 focus:ring-white/40 md:w-[300px] md:flex-none"
+         />
+         <input
+           type="text"
+@@ -93,21 +96,21 @@ export function NewsletterSignup() {
+         <button
+           type="submit"
+           disabled={status === 'busy'}
+-          className="h-11 shrink-0 cursor-pointer rounded-lg bg-brand px-4 text-[15px] font-bold text-white transition-colors hover:bg-brand-strong disabled:cursor-progress disabled:opacity-70"
++          className="h-11 shrink-0 cursor-pointer rounded-lg bg-brand px-5 text-[15px] font-bold text-white transition-colors hover:bg-brand-strong disabled:cursor-progress disabled:opacity-70"
+         >
+           {status === 'busy' ? 'Joining…' : 'Subscribe'}
+         </button>
++        {status === 'invalid' && (
++          <p role="alert" className="w-full text-sm font-bold text-white">
++            Enter a valid email address.
++          </p>
++        )}
++        {status === 'error' && (
++          <p role="alert" className="w-full text-sm font-bold text-white">
++            Couldn't subscribe — please try again.
++          </p>
++        )}
+       </form>
+-      {status === 'invalid' && (
+-        <p role="alert" className="mt-2 text-sm font-bold text-white">
+-          Enter a valid email address.
+-        </p>
+-      )}
+-      {status === 'error' && (
+-        <p role="alert" className="mt-2 text-sm font-bold text-white">
+-          Couldn't subscribe — please try again.
+-        </p>
+-      )}
+     </div>
+   )
+ }
+-- 
+2.39.5
+
