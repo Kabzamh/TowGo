@@ -1,0 +1,141 @@
+From 108a9998a09fdc513c8632407bf9e0affbed8622 Mon Sep 17 00:00:00 2001
+From: TowGo agent <agent@arena.local>
+Date: Sat, 12 Dec 2026 16:55:36 +0000
+Subject: [PATCH] Re-arrange the footer into a balanced grid
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The left column had grown into a stack of six blocks while the
+'180news' column held a single Admin link. The footer now reads:
+
+  row 1 — brand (logo, about, contact, social) | Sections | Sources
+  row 2 — Newsletter (7 cols) | Advertise with us (5 cols)
+  bar   — copyright, weather/rate credits, Admin link
+
+Sections and Sources get equal 4-column spans so their two-column
+link lists line up, the Advertise box stretches to the Newsletter
+box's height, and the Newsletter component no longer carries its own
+spacing so the grid controls the rhythm.
+---
+ src/components/Chrome.tsx           | 51 ++++++++++++++---------------
+ src/components/NewsletterSignup.tsx |  4 +--
+ 2 files changed, 27 insertions(+), 28 deletions(-)
+
+diff --git a/src/components/Chrome.tsx b/src/components/Chrome.tsx
+index cc6caa9..16bceb8 100644
+--- a/src/components/Chrome.tsx
++++ b/src/components/Chrome.tsx
+@@ -77,7 +77,7 @@ export function Footer() {
+   const link = 'inline-flex min-h-9 items-center text-[15px] text-white/85 hover:text-white hover:underline'
+   return (
+     <footer className="on-dark mt-16 bg-navy-deep pb-[calc(82px+env(safe-area-inset-bottom))] text-white md:pb-0">
+-      <div className="wrap grid gap-10 py-12 md:grid-cols-12">
++      <div className="wrap grid gap-x-10 gap-y-12 py-12 md:grid-cols-12">
+         <div className="md:col-span-4">
+           <Link to="/" aria-label="180news — home" className="inline-block bg-white px-4 py-3">
+             <Logo className="h-16 w-auto" />
+@@ -107,22 +107,9 @@ export function Footer() {
+             </ul>
+           </address>
+           <SocialLinks />
+-          <NewsletterSignup />
+-          <div className="mt-4 max-w-sm border border-white/25 bg-white/10 px-4 py-3">
+-            <h2 className="flex items-center gap-2.5 text-sm font-black uppercase tracking-[0.06em]">
+-              <Megaphone size={17} strokeWidth={2.2} className="shrink-0 text-white/75" aria-hidden="true" />
+-              Advertise with us
+-            </h2>
+-            <p className="text-[15px] text-white/85">
+-              Call:{' '}
+-              <a href={telHref(settings.adPhone)} className="inline-flex min-h-11 items-center font-bold tabular-nums text-white hover:underline">
+-                {settings.adPhone}
+-              </a>
+-            </p>
+-          </div>
+         </div>
+ 
+-        <nav aria-label="Footer sections" className="md:col-span-3">
++        <nav aria-label="Footer sections" className="md:col-span-4">
+           <h2 className="text-sm font-black uppercase tracking-[0.06em]">Sections</h2>
+           <ul className="mt-3 grid grid-cols-2 gap-x-6">
+             <li>
+@@ -145,7 +132,7 @@ export function Footer() {
+           </ul>
+         </nav>
+ 
+-        <nav aria-label="News sources" className="md:col-span-3">
++        <nav aria-label="News sources" className="md:col-span-4">
+           <h2 className="text-sm font-black uppercase tracking-[0.06em]">Sources</h2>
+           <ul className="mt-3 grid grid-cols-2 gap-x-6">
+             {Object.values(PUBLISHERS).map((p) => (
+@@ -158,16 +145,24 @@ export function Footer() {
+           </ul>
+         </nav>
+ 
+-        <nav aria-label="Admin" className="md:col-span-2">
+-          <h2 className="text-sm font-black uppercase tracking-[0.06em]">180news</h2>
+-          <ul className="mt-3">
+-            <li>
+-              <Link to="/admin" className={link}>
+-                Admin
+-              </Link>
+-            </li>
+-          </ul>
+-        </nav>
++        <div className="md:col-span-7">
++          <NewsletterSignup />
++        </div>
++
++        <div className="md:col-span-5">
++          <div className="flex h-full flex-col justify-center border border-white/25 bg-white/10 px-4 py-3">
++            <h2 className="flex items-center gap-2.5 text-sm font-black uppercase tracking-[0.06em]">
++              <Megaphone size={17} strokeWidth={2.2} className="shrink-0 text-white/75" aria-hidden="true" />
++              Advertise with us
++            </h2>
++            <p className="text-[15px] text-white/85">
++              Call:{' '}
++              <a href={telHref(settings.adPhone)} className="inline-flex min-h-11 items-center font-bold tabular-nums text-white hover:underline">
++                {settings.adPhone}
++              </a>
++            </p>
++          </div>
++        </div>
+       </div>
+ 
+       <div className="border-t border-white/20">
+@@ -182,6 +177,10 @@ export function Footer() {
+             <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">
+               Rates by ExchangeRate-API
+             </a>
++            {' · '}
++            <Link to="/admin" className="underline hover:text-white">
++              Admin
++            </Link>
+           </p>
+         </div>
+       </div>
+diff --git a/src/components/NewsletterSignup.tsx b/src/components/NewsletterSignup.tsx
+index 3381317..b164ce8 100644
+--- a/src/components/NewsletterSignup.tsx
++++ b/src/components/NewsletterSignup.tsx
+@@ -41,7 +41,7 @@ export function NewsletterSignup() {
+ 
+   if (status === 'done' || status === 'already') {
+     return (
+-      <div className="mt-4 max-w-sm border border-white/25 bg-white/10 px-4 py-3" role="status">
++      <div className="border border-white/25 bg-white/10 px-4 py-3" role="status">
+         <h2 className="flex items-center gap-2.5 text-sm font-black uppercase tracking-[0.06em]">
+           <Check size={17} strokeWidth={2.4} className="shrink-0 text-white/75" aria-hidden="true" />
+           {status === 'done' ? "You're on the list" : 'Already subscribed'}
+@@ -56,7 +56,7 @@ export function NewsletterSignup() {
+   }
+ 
+   return (
+-    <div className="mt-4 max-w-sm border border-white/25 bg-white/10 px-4 py-3">
++    <div className="border border-white/25 bg-white/10 px-4 py-3">
+       <h2 className="flex items-center gap-2.5 text-sm font-black uppercase tracking-[0.06em]">
+         <Mail size={17} strokeWidth={2.2} className="shrink-0 text-white/75" aria-hidden="true" />
+         Newsletter
+-- 
+2.39.5
+
