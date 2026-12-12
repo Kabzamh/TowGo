@@ -1,0 +1,32 @@
+From ef6f53d1f1130ccd80520fce59075f0d411ea201 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.local>
+Date: Sat, 12 Dec 2026 12:06:40 +0000
+Subject: [PATCH] Front the app with the CMS's chosen lead
+
+collectArticles flattened payload.lead into the pool, so the front page
+picked its lead from device pins or the newest image in a fixed section
+trio - the CMS's own lead choice never won. Mark the payload lead as the
+article-level pin so the existing single-lead rule surfaces it for every
+reader (a pinned article on the reader's device still takes precedence).
+---
+ src/lib/newsroom.ts | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index 9a21bf8..cf0be7e 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -240,6 +240,10 @@ function collectArticles(payload: Record<string, unknown>): Article[] {
+   for (const raw of found) {
+     const article = mapNewsroomArticle(raw)
+     if (!article || seen.has(article.id)) continue
++    // The payload's lead fronts the app's front page. The app's single-lead rule
++    // still lets a reader's own pinned article win on their device, but without
++    // one the CMS's choice leads for everyone.
++    if (raw === payload.lead) article.pinned = true
+     seen.add(article.id)
+     out.push(article)
+   }
+-- 
+2.39.5
+
