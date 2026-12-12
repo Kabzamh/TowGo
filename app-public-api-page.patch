@@ -1,0 +1,265 @@
+From 98ff0dd7df6c386113b174367bea223991541daa Mon Sep 17 00:00:00 2001
+From: TowGo agent <agent@arena.local>
+Date: Sat, 12 Dec 2026 18:47:13 +0000
+Subject: [PATCH] Give the 180news API link a proper landing page
+
+Clicking '180news API' dropped readers into a 131 KB wall of raw
+JSON, which reads as broken to anyone who isn't expecting a
+payload. Both entries (footer Sources, About feed table) now open
+/api: the endpoint explained, a copy button and an 'Open live JSON'
+button for the raw response, a live sample of what the payload holds
+right now (story count, section order, ad slots, crawl line, first
+headlines), a terminal example, and a Live/Unavailable badge from
+the same probe the About page uses.
+---
+ src/App.tsx               |   2 +
+ src/components/Chrome.tsx |   5 +-
+ src/pages/About.tsx       |  12 +--
+ src/pages/Api.tsx         | 156 ++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 164 insertions(+), 11 deletions(-)
+ create mode 100644 src/pages/Api.tsx
+
+diff --git a/src/App.tsx b/src/App.tsx
+index b89122b..8119d90 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -8,6 +8,7 @@ import { ControlProvider } from './lib/control'
+ import { NewsProvider } from './lib/news/store'
+ import { SavedProvider } from './lib/saved'
+ import About from './pages/About'
++import Api from './pages/Api'
+ import Privacy from './pages/Privacy'
+ import Terms from './pages/Terms'
+ import Admin from './pages/Admin'
+@@ -58,6 +59,7 @@ function Shell() {
+           <Route path="/search" element={<Search />} />
+           <Route path="/saved" element={<Saved />} />
+           <Route path="/about" element={<About />} />
++          <Route path="/api" element={<Api />} />
+           <Route path="/privacy" element={<Privacy />} />
+           <Route path="/terms" element={<Terms />} />
+           <Route path="/submit" element={<AdminGate area="write"><Submit /></AdminGate>} />
+diff --git a/src/components/Chrome.tsx b/src/components/Chrome.tsx
+index 50e528c..b0d7651 100644
+--- a/src/components/Chrome.tsx
++++ b/src/components/Chrome.tsx
+@@ -6,7 +6,6 @@ import { PUBLISHERS } from '../lib/feed/sources'
+ import { useNews } from '../lib/news/store'
+ import { useSaved } from '../lib/saved'
+ import { Logo } from './Header'
+-import { NEWSROOM_API_HREF } from '../lib/newsroom'
+ import { NewsletterSignup } from './NewsletterSignup'
+ import { SocialLinks } from './SocialLinks'
+ 
+@@ -161,9 +160,9 @@ export function Footer() {
+               </li>
+             ))}
+             <li>
+-              <a href={NEWSROOM_API_HREF} target="_blank" rel="noopener noreferrer" className={link}>
++              <Link to="/api" className={link}>
+                 180news API
+-              </a>
++              </Link>
+             </li>
+           </ul>
+         </nav>
+diff --git a/src/pages/About.tsx b/src/pages/About.tsx
+index 8f28dc6..865adf9 100644
+--- a/src/pages/About.tsx
++++ b/src/pages/About.tsx
+@@ -1,11 +1,12 @@
+ import { useEffect, useState } from 'react'
++import { Link } from 'react-router-dom'
+ import { useControl } from '../lib/control'
+ import { useTitle } from '../lib/extras'
+ import { FEEDS, PUBLISHERS, SECTION_BY_ID } from '../lib/feed/sources'
+ import { stamp } from '../lib/format'
+ import { useNews } from '../lib/news/store'
+ import type { FeedState } from '../lib/news/store'
+-import { NEWSROOM_API_HREF, loadNewsroom } from '../lib/newsroom'
++import { loadNewsroom } from '../lib/newsroom'
+ 
+ function describe(state: FeedState | undefined, checking: boolean): { label: string; tone: string } {
+   if (!state || (state.origin === 'none' && checking)) return { label: 'Checking…', tone: 'bg-line text-body' }
+@@ -126,14 +127,9 @@ export default function About() {
+             <tbody>
+               <tr className="border-t border-line">
+                 <th scope="row" className="px-4 py-3 font-bold">
+-                  <a
+-                    href={NEWSROOM_API_HREF}
+-                    target="_blank"
+-                    rel="noopener noreferrer"
+-                    className="text-navy underline-offset-2 hover:underline"
+-                  >
++                  <Link to="/api" className="text-navy underline-offset-2 hover:underline">
+                     180news API
+-                  </a>
++                  </Link>
+                 </th>
+                 <td className="px-4 py-3 text-body">All sections</td>
+                 <td className="px-4 py-3">
+diff --git a/src/pages/Api.tsx b/src/pages/Api.tsx
+new file mode 100644
+index 0000000..1f82c3c
+--- /dev/null
++++ b/src/pages/Api.tsx
+@@ -0,0 +1,156 @@
++import { Check, Copy, ExternalLink } from 'lucide-react'
++import { useEffect, useState } from 'react'
++import { SECTION_BY_ID } from '../lib/feed/sources'
++import { useTitle } from '../lib/extras'
++import { NEWSROOM_API_HREF, loadNewsroom } from '../lib/newsroom'
++
++/**
++ * The public API's front door: explains the endpoint the site itself reads,
++ * shows a live sample of what it returns, and keeps the raw JSON one click
++ * away for anyone who wants it.
++ */
++export default function Api() {
++  useTitle('Public API')
++  const [state, setState] = useState<'checking' | 'live' | 'down'>('checking')
++  const [sample, setSample] = useState<{ stories: number; sections: string[]; ads: number; crawl: string | null; headlines: string[] } | null>(null)
++  const [copied, setCopied] = useState(false)
++
++  useEffect(() => {
++    let alive = true
++    void loadNewsroom().then((desk) => {
++      if (!alive) return
++      if (!desk) {
++        setState('down')
++        return
++      }
++      setState('live')
++      setSample({
++        stories: desk.articles.length,
++        sections: (desk.layout ?? []).map((id) => SECTION_BY_ID[id]?.label ?? id),
++        ads: Object.values(desk.ads).filter(Boolean).length,
++        crawl: desk.crawlMessage,
++        headlines: desk.articles.slice(0, 3).map((a) => a.title),
++      })
++    })
++    return () => {
++      alive = false
++    }
++  }, [])
++
++  const copyUrl = () => {
++    void navigator.clipboard.writeText(NEWSROOM_API_HREF).then(() => {
++      setCopied(true)
++      setTimeout(() => setCopied(false), 2000)
++    })
++  }
++
++  const badge =
++    state === 'checking'
++      ? { label: 'Checking…', tone: 'bg-line text-body' }
++      : state === 'live'
++        ? { label: 'Live', tone: 'bg-[#dff5e8] text-[#0b5a2e]' }
++        : { label: 'Unavailable', tone: 'bg-brand-tint text-brand' }
++
++  return (
++    <div className="wrap max-w-[980px] pt-7 md:pt-10">
++      <header className="relative border-t border-line pt-4 before:absolute before:-top-px before:left-0 before:h-1.5 before:w-24 before:bg-brand before:content-['']">
++        <h1 className="text-4xl font-black uppercase leading-none tracking-[-0.02em] md:text-5xl">180news public API</h1>
++      </header>
++
++      <div className="mt-6 max-w-[68ch] space-y-4 text-[17px] leading-relaxed text-body">
++        <p>
++          This is the endpoint the front page itself reads: one GET returns the whole newsroom payload — published stories, the section
++          order, adverts, the crawl line and contact details — as JSON. It's public, free, and needs no sign-up.
++        </p>
++      </div>
++
++      <section aria-labelledby="endpoint" className="mt-10">
++        <h2 id="endpoint" className="text-2xl font-extrabold tracking-tight">
++          The endpoint
++        </h2>
++        <div className="mt-3 border border-line">
++          <div className="flex flex-wrap items-center gap-3 border-b border-line bg-wash px-4 py-3">
++            <span className="rounded bg-navy px-2 py-0.5 text-[12.5px] font-black text-white">GET</span>
++            <span className="min-w-0 flex-1 break-all font-mono text-[13.5px] text-body">{NEWSROOM_API_HREF}</span>
++            <button
++              type="button"
++              onClick={copyUrl}
++              className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 border-2 border-navy px-3 text-[13px] font-extrabold text-navy transition-colors hover:bg-navy hover:text-white"
++            >
++              {copied ? <Check size={15} strokeWidth={2.6} /> : <Copy size={15} strokeWidth={2.4} />}
++              {copied ? 'Copied' : 'Copy'}
++            </button>
++            <a
++              href={NEWSROOM_API_HREF}
++              target="_blank"
++              rel="noopener noreferrer"
++              className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 bg-brand px-3 text-[13px] font-extrabold text-white transition-colors hover:bg-brand-strong"
++            >
++              <ExternalLink size={15} strokeWidth={2.4} />
++              Open live JSON
++            </a>
++          </div>
++          <div className="px-4 py-3">
++            <p className="text-[15px] leading-relaxed text-body">
++              Responses are <code className="rounded bg-wash px-1.5 py-0.5 text-[13.5px]">application/json</code>. The key in the URL is
++              the project's public anon key — it's already in this site's own code, by design, and only ever reads published content.
++            </p>
++          </div>
++        </div>
++      </section>
++
++      <section aria-labelledby="live" className="mt-10">
++        <h2 id="live" className="text-2xl font-extrabold tracking-tight">
++          What it's returning right now
++        </h2>
++        <div className="mt-3 border border-line px-4 py-4">
++          <span className={`inline-block rounded-full px-2.5 py-1 text-[12.5px] font-bold ${badge.tone}`}>{badge.label}</span>
++          {sample && (
++            <ul className="mt-3 grid gap-2 text-[15.5px] text-body sm:grid-cols-2">
++              <li>
++                <span className="font-extrabold text-ink">{sample.stories}</span> published stories
++              </li>
++              <li>
++                <span className="font-extrabold text-ink">{sample.sections.length}</span> sections in order: {sample.sections.join(' · ') || '—'}
++              </li>
++              <li>
++                <span className="font-extrabold text-ink">{sample.ads}</span> advert slots
++              </li>
++              <li>
++                Crawl line: <span className="font-semibold text-ink">{sample.crawl || '—'}</span>
++              </li>
++            </ul>
++          )}
++          {sample && sample.headlines.length > 0 && (
++            <div className="mt-4 border-t border-line pt-3">
++              <p className="text-[13px] font-black uppercase tracking-[0.05em] text-muted">First stories in the payload</p>
++              <ol className="mt-2 list-decimal space-y-1 pl-5 text-[15.5px] text-body">
++                {sample.headlines.map((h) => (
++                  <li key={h}>{h}</li>
++                ))}
++              </ol>
++            </div>
++          )}
++          {state === 'down' && (
++            <p className="mt-3 text-[15px] text-body">
++              The newsroom API didn't answer just now — try the raw link again in a moment.
++            </p>
++          )}
++        </div>
++      </section>
++
++      <section aria-labelledby="example" className="mt-10 mb-12">
++        <h2 id="example" className="text-2xl font-extrabold tracking-tight">
++          Try it from a terminal
++        </h2>
++        <pre className="mt-3 overflow-x-auto border border-line bg-wash px-4 py-3 text-[13.5px] leading-relaxed text-body">
++          <code>{`curl "${NEWSROOM_API_HREF}"`}</code>
++        </pre>
++        <p className="mt-3 max-w-[68ch] text-[16px] leading-relaxed text-body">
++          Reasonable personal and internal use is welcome. If you're building something bigger, email the newsroom first so we can keep
++          the endpoint fast for everyone.
++        </p>
++      </section>
++    </div>
++  )
++}
+-- 
+2.39.5
+
