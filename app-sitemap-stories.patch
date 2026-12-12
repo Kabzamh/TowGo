@@ -1,0 +1,353 @@
+From 6ca05dca2e35f35ab5e7caa03c618a0a6100a118 Mon Sep 17 00:00:00 2001
+From: TowGo agent <agent@arena.local>
+Date: Sat, 12 Dec 2026 19:22:56 +0000
+Subject: [PATCH] Regenerate the sitemap from the newsroom at build time
+
+scripts/sitemap.mjs now runs inside npm run build: it reads the
+homepage payload and appends every published story as
+/story/my-cms<id> with its real lastmod, after the stable pages.
+A failed read only warns and keeps the committed sitemap, so the
+deploy never breaks on a slow newsroom. The committed file already
+carries today's 53 URLs (18 pages + 35 stories) as the fallback.
+---
+ package.json        |   2 +-
+ public/sitemap.xml  | 210 ++++++++++++++++++++++++++++++++++++++++++++
+ scripts/sitemap.mjs |  94 ++++++++++++++++++++
+ 3 files changed, 305 insertions(+), 1 deletion(-)
+ create mode 100644 scripts/sitemap.mjs
+
+diff --git a/package.json b/package.json
+index f6e71cc..1740d6b 100644
+--- a/package.json
++++ b/package.json
+@@ -5,7 +5,7 @@
+   "type": "module",
+   "scripts": {
+     "dev": "vite",
+-    "build": "node scripts/published.mjs && npm run build:api && tsc -b && vite build",
++    "build": "node scripts/published.mjs && node scripts/sitemap.mjs && npm run build:api && tsc -b && vite build",
+     "lint": "eslint .",
+     "preview": "vite preview",
+     "build:api": "esbuild src/server/feed.ts src/server/listings.ts src/server/board.ts --bundle --platform=node --format=esm --target=node20 --outdir=api --log-level=warning",
+diff --git a/public/sitemap.xml b/public/sitemap.xml
+index 1251a09..c108acc 100644
+--- a/public/sitemap.xml
++++ b/public/sitemap.xml
+@@ -108,4 +108,214 @@
+     <changefreq>yearly</changefreq>
+     <priority>0.3</priority>
+   </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms12</loc>
++    <lastmod>2026-12-02</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms13</loc>
++    <lastmod>2026-12-02</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms17</loc>
++    <lastmod>2026-12-02</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9025</loc>
++    <lastmod>2026-12-08</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9054</loc>
++    <lastmod>2026-12-05</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9058</loc>
++    <lastmod>2026-12-05</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9071</loc>
++    <lastmod>2026-12-05</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9082</loc>
++    <lastmod>2026-12-06</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9084</loc>
++    <lastmod>2026-12-07</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9087</loc>
++    <lastmod>2026-12-07</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9104</loc>
++    <lastmod>2026-12-08</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9106</loc>
++    <lastmod>2026-12-08</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9107</loc>
++    <lastmod>2026-12-08</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9108</loc>
++    <lastmod>2026-12-08</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9111</loc>
++    <lastmod>2026-12-08</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9124</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9126</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9128</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9129</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9130</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9132</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9133</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9134</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9135</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9136</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9137</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9138</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9140</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9141</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9142</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9143</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9144</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9145</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9146</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
++  <url>
++    <loc>https://www.180news.co.za/story/my-cms9147</loc>
++    <lastmod>2026-12-12</lastmod>
++    <changefreq>daily</changefreq>
++    <priority>0.6</priority>
++  </url>
+ </urlset>
+diff --git a/scripts/sitemap.mjs b/scripts/sitemap.mjs
+new file mode 100644
+index 0000000..7d8ce34
+--- /dev/null
++++ b/scripts/sitemap.mjs
+@@ -0,0 +1,94 @@
++/**
++ * Regenerate public/sitemap.xml at build time: the stable indexable pages
++ * plus every story the newsroom payload currently carries (ids become
++ * `/story/my-cms<id>` exactly as the app maps them). If the newsroom can't
++ * be reached, the committed sitemap is left untouched — a stale sitemap
++ * beats a failed deploy.
++ */
++import { writeFile } from 'node:fs/promises'
++import { dirname, join } from 'node:path'
++import { fileURLToPath } from 'node:url'
++
++const SITE = 'https://www.180news.co.za'
++const PROJECT = 'javkaoplhtexqslyphqe'
++/* The public anon key — a credential by design, already in the app bundle. */
++const ANON_KEY =
++  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imphdmthb3BsaHRleHFzbHlwaHFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAxNTYwNTIsImV4cCI6MjEwNTczMjA1Mn0.hQohGkYy6f6UcYd8oNuaU29iRfxljrF0zDG5xqJSXEM'
++
++const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'sitemap.xml')
++
++const SECTIONS = [
++  ['elections', 'hourly', '0.8'],
++  ['south-africa', 'hourly', '0.8'],
++  ['politics', 'hourly', '0.8'],
++  ['business', 'hourly', '0.8'],
++  ['sport', 'hourly', '0.8'],
++  ['world', 'hourly', '0.8'],
++  ['africa', 'hourly', '0.8'],
++  ['tech', 'hourly', '0.8'],
++  ['life', 'hourly', '0.8'],
++  ['opinion', 'hourly', '0.8'],
++  ['vacancies', 'daily', '0.7'],
++  ['gigs', 'daily', '0.7'],
++]
++
++const STABLE = [
++  ['/', 'hourly', '1.0'],
++  ['/latest', 'hourly', '0.9'],
++  ...SECTIONS.map(([id, freq, pri]) => [`/section/${id}`, freq, pri]),
++  ['/about', 'monthly', '0.5'],
++  ['/api', 'monthly', '0.4'],
++  ['/privacy', 'yearly', '0.3'],
++  ['/terms', 'yearly', '0.3'],
++]
++
++/** Every story in the homepage payload, keyed by its CMS id. */
++async function storyUrls() {
++  const res = await fetch(`https://${PROJECT}.supabase.co/rest/v1/rpc/newsroom_public_homepage`, {
++    method: 'POST',
++    headers: { 'Content-Type': 'application/json', apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` },
++    body: '{}',
++    signal: AbortSignal.timeout(15_000),
++  })
++  if (!res.ok) throw new Error(`newsroom responded ${res.status}`)
++  const payload = await res.json()
++  const found = new Map()
++  const push = (entry) => {
++    if (!entry || typeof entry !== 'object' || entry.id == null) return
++    if (entry.status && entry.status !== 'published') return
++    const id = String(entry.id)
++    if (!found.has(id)) found.set(id, entry)
++  }
++  push(payload.lead)
++  for (const key of ['headlines', 'latest']) if (Array.isArray(payload[key])) payload[key].forEach(push)
++  if (Array.isArray(payload.sections)) {
++    for (const block of payload.sections) if (block && Array.isArray(block.stories)) block.stories.forEach(push)
++  }
++  const today = new Date().toISOString().slice(0, 10)
++  return [...found.values()].map((entry) => {
++    const mod = String(entry.updated_at || entry.publish_at || entry.created_at || '').slice(0, 10)
++    return { loc: `${SITE}/story/my-cms${entry.id}`, lastmod: /^\d{4}-\d{2}-\d{2}$/.test(mod) ? mod : today }
++  })
++}
++
++function xml(loc, lastmod, freq, pri) {
++  return `  <url>\n    <loc>${loc}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>${freq}</changefreq>\n    <priority>${pri}</priority>\n  </url>`
++}
++
++async function main() {
++  const today = new Date().toISOString().slice(0, 10)
++  let stories = []
++  try {
++    stories = await storyUrls()
++  } catch (error) {
++    console.warn(`[sitemap] newsroom unreachable (${error.message}); keeping the committed sitemap`)
++    return
++  }
++  const lines = STABLE.map(([path, freq, pri]) => xml(`${SITE}${path}`, today, freq, pri))
++  for (const story of stories) lines.push(xml(story.loc, story.lastmod, 'daily', '0.6'))
++  const doc = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${lines.join('\n')}\n</urlset>\n`
++  await writeFile(OUT, doc)
++  console.log(`[sitemap] wrote ${STABLE.length} pages + ${stories.length} stories`)
++}
++
++main()
+-- 
+2.39.5
+
