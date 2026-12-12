@@ -1,0 +1,199 @@
+From 040995a144da193899e8f5ed3fb7dc97aa6e9ecb Mon Sep 17 00:00:00 2001
+From: TowGo agent <agent@arena.local>
+Date: Sat, 12 Dec 2026 16:45:15 +0000
+Subject: [PATCH] Add a newsletter sign-up to the footer
+
+The footer gains a Newsletter box under the social icons: an email
+field that posts straight to the newsroom's public
+newsroom_subscriptions table (RLS allows public inserts, and the
+unique email index turns a repeat address into 'already subscribed').
+Sign-ups are tagged source 'www', a hidden honeypot drops bot
+submissions, and the box swaps to a confirmation once you're on the
+list.
+---
+ src/components/Chrome.tsx           |   2 +
+ src/components/NewsletterSignup.tsx | 113 ++++++++++++++++++++++++++++
+ src/lib/newsroom.ts                 |  30 ++++++++
+ 3 files changed, 145 insertions(+)
+ create mode 100644 src/components/NewsletterSignup.tsx
+
+diff --git a/src/components/Chrome.tsx b/src/components/Chrome.tsx
+index f2167dc..cc6caa9 100644
+--- a/src/components/Chrome.tsx
++++ b/src/components/Chrome.tsx
+@@ -6,6 +6,7 @@ import { PUBLISHERS } from '../lib/feed/sources'
+ import { useNews } from '../lib/news/store'
+ import { useSaved } from '../lib/saved'
+ import { Logo } from './Header'
++import { NewsletterSignup } from './NewsletterSignup'
+ import { SocialLinks } from './SocialLinks'
+ 
+ /** App-style tab bar for phones. */
+@@ -106,6 +107,7 @@ export function Footer() {
+             </ul>
+           </address>
+           <SocialLinks />
++          <NewsletterSignup />
+           <div className="mt-4 max-w-sm border border-white/25 bg-white/10 px-4 py-3">
+             <h2 className="flex items-center gap-2.5 text-sm font-black uppercase tracking-[0.06em]">
+               <Megaphone size={17} strokeWidth={2.2} className="shrink-0 text-white/75" aria-hidden="true" />
+diff --git a/src/components/NewsletterSignup.tsx b/src/components/NewsletterSignup.tsx
+new file mode 100644
+index 0000000..3381317
+--- /dev/null
++++ b/src/components/NewsletterSignup.tsx
+@@ -0,0 +1,113 @@
++/**
++ * Newsletter sign-up for the footer: posts straight to the newsroom's
++ * public `newsroom_subscriptions` table (RLS allows public inserts).
++ * A hidden honeypot field quietly discards bot submissions.
++ */
++import { Check, Mail } from 'lucide-react'
++import { useState, type FormEvent } from 'react'
++import { subscribeNewsletter } from '../lib/newsroom'
++
++const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
++
++type Status = 'idle' | 'busy' | 'done' | 'already' | 'invalid' | 'error'
++
++export function NewsletterSignup() {
++  const [email, setEmail] = useState('')
++  const [trap, setTrap] = useState('')
++  const [status, setStatus] = useState<Status>('idle')
++
++  async function submit(event: FormEvent) {
++    event.preventDefault()
++    if (status === 'busy') return
++    const value = email.trim()
++    if (!EMAIL_RE.test(value)) {
++      setStatus('invalid')
++      return
++    }
++    if (trap) {
++      // A bot filled the hidden field: pretend it worked and store nothing.
++      setStatus('done')
++      return
++    }
++    setStatus('busy')
++    const result = await subscribeNewsletter(value)
++    if (result === 'ok') {
++      setEmail('')
++      setStatus('done')
++    } else {
++      setStatus(result)
++    }
++  }
++
++  if (status === 'done' || status === 'already') {
++    return (
++      <div className="mt-4 max-w-sm border border-white/25 bg-white/10 px-4 py-3" role="status">
++        <h2 className="flex items-center gap-2.5 text-sm font-black uppercase tracking-[0.06em]">
++          <Check size={17} strokeWidth={2.4} className="shrink-0 text-white/75" aria-hidden="true" />
++          {status === 'done' ? "You're on the list" : 'Already subscribed'}
++        </h2>
++        <p className="text-[15px] text-white/85">
++          {status === 'done'
++            ? 'The 180news briefing will land in your inbox.'
++            : 'This email address already receives the 180news briefing.'}
++        </p>
++      </div>
++    )
++  }
++
++  return (
++    <div className="mt-4 max-w-sm border border-white/25 bg-white/10 px-4 py-3">
++      <h2 className="flex items-center gap-2.5 text-sm font-black uppercase tracking-[0.06em]">
++        <Mail size={17} strokeWidth={2.2} className="shrink-0 text-white/75" aria-hidden="true" />
++        Newsletter
++      </h2>
++      <p className="text-[15px] text-white/85">The day's top stories, straight to your inbox.</p>
++      <form onSubmit={submit} className="mt-3 flex flex-wrap gap-2">
++        <label className="sr-only" htmlFor="newsletter-email">
++          Email address
++        </label>
++        <input
++          id="newsletter-email"
++          type="email"
++          inputMode="email"
++          autoComplete="email"
++          required
++          value={email}
++          onChange={(e) => {
++            setEmail(e.target.value)
++            if (status === 'invalid' || status === 'error') setStatus('idle')
++          }}
++          placeholder="you@example.com"
++          className="h-11 min-w-0 flex-1 rounded-lg border border-white/30 bg-white px-3.5 text-[15px] text-ink outline-none placeholder:text-muted focus:border-brand focus:ring-2 focus:ring-white/40"
++        />
++        <input
++          type="text"
++          name="company"
++          tabIndex={-1}
++          autoComplete="off"
++          aria-hidden="true"
++          value={trap}
++          onChange={(e) => setTrap(e.target.value)}
++          className="hidden"
++        />
++        <button
++          type="submit"
++          disabled={status === 'busy'}
++          className="h-11 shrink-0 cursor-pointer rounded-lg bg-brand px-4 text-[15px] font-bold text-white transition-colors hover:bg-brand-strong disabled:cursor-progress disabled:opacity-70"
++        >
++          {status === 'busy' ? 'Joining…' : 'Subscribe'}
++        </button>
++      </form>
++      {status === 'invalid' && (
++        <p role="alert" className="mt-2 text-sm font-bold text-white">
++          Enter a valid email address.
++        </p>
++      )}
++      {status === 'error' && (
++        <p role="alert" className="mt-2 text-sm font-bold text-white">
++          Couldn't subscribe — please try again.
++        </p>
++      )}
++    </div>
++  )
++}
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index cf0be7e..b0ea1b9 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -338,3 +338,33 @@ export function trackNewsroomView(item: string | undefined, path: string): void
+     /* a missed count is not worth troubling the reader */
+   })
+ }
++
++/** Outcome of a newsletter sign-up: stored, already on the list, or failed. */
++export type SubscribeResult = 'ok' | 'already' | 'error'
++
++/**
++ * Join the newsletter list. `newsroom_subscriptions` allows public inserts
++ * (RLS) and carries a unique index on email, so a repeat address comes back
++ * as a 409 and is reported as `already` instead of a duplicate row.
++ */
++export async function subscribeNewsletter(email: string): Promise<SubscribeResult> {
++  try {
++    const res = await fetch(`${REST}/newsroom_subscriptions`, {
++      method: 'POST',
++      headers: {
++        Accept: 'application/json',
++        'Content-Type': 'application/json',
++        apikey: ANON_KEY,
++        Authorization: `Bearer ${ANON_KEY}`,
++        Prefer: 'return=minimal',
++      },
++      body: JSON.stringify({ email: email.trim().toLowerCase(), source: 'www' }),
++      signal: timeoutSignal(REST_TIMEOUT_MS),
++    })
++    if (res.ok) return 'ok'
++    if (res.status === 409) return 'already'
++    return 'error'
++  } catch {
++    return 'error'
++  }
++}
+-- 
+2.39.5
+
