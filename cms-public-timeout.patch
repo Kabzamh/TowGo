@@ -1,0 +1,27 @@
+From a4c0f79d8cfbfe9a8b61900898648fca215364be Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.local>
+Date: Sat, 12 Dec 2026 11:07:38 +0000
+Subject: [PATCH] Fail the public edge read quickly instead of hanging the page
+
+An eight-second cap on the /api/public edge call, so a stalled function
+surfaces as an error the pages can show rather than a request that hangs.
+---
+ src/lib/newsroomReadPreview.ts | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/lib/newsroomReadPreview.ts b/src/lib/newsroomReadPreview.ts
+index a48d53a..10225a1 100644
+--- a/src/lib/newsroomReadPreview.ts
++++ b/src/lib/newsroomReadPreview.ts
+@@ -665,6 +665,8 @@ export async function newsroomReadPreview(
+       headers: { Accept: 'application/json', ...(payload !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+       body: payload !== undefined ? JSON.stringify(payload) : undefined,
+       cache: 'no-store',
++      // A stalled edge function must fail the page quickly, not hang it.
++      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(8_000) : undefined,
+     });
+     return { status: response.status, body: await response.json() };
+   }
+-- 
+2.39.5
+

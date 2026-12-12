@@ -1,0 +1,112 @@
+From 42bec06bfbc945c972b78e34567d9d8998b22961 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.local>
+Date: Sat, 12 Dec 2026 11:07:38 +0000
+Subject: [PATCH] Read the newsroom straight from PostgREST; derive the layout
+ from the payload
+
+The homepage payload carries its section blocks in the CMS's order, so the
+edge function is no longer needed for the layout: the direct anon RPC is
+asked first (one hop fewer, and it answers even when the edge function is
+cold or unreachable) and the edge function remains as the fallback.
+---
+ src/lib/newsroom.ts | 51 +++++++++++++++++++++++++--------------------
+ 1 file changed, 28 insertions(+), 23 deletions(-)
+
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index 8c1a999..9a21bf8 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -7,11 +7,11 @@
+  * module reads that payload and maps it into the shapes the app already uses,
+  * so a change on the desk reaches every reader without a site rebuild.
+  *
+- * The newsroom-public edge function is asked first (it also carries the
+- * section layout). When it cannot be reached, the same homepage payload is
+- * read straight from PostgREST with the public anon key — the layout only
+- * exists on the edge function, so it is dropped rather than guessed, and the
+- * articles, adverts and contact details still arrive.
++ * The same homepage payload is served by the PostgREST RPC and by the
++ * newsroom-public edge function. The direct PostgREST read goes first (one
++ * hop fewer) with the edge function as its fallback, and the section order
++ * travels inside the payload itself, so nothing here depends on the edge
++ * function being up.
+  */
+ import type { Ad, AdSlotId, Article } from './control'
+ import { SECTION_BY_ID, isListingSection } from './feed/sources'
+@@ -27,8 +27,8 @@ const ANON_KEY =
+ /** Where the CMS serves its own images from; some stories store root-relative paths. */
+ const CMS_ORIGIN = 'https://cms.180news.co.za'
+ 
+-const FETCH_TIMEOUT_MS = 9_000
+-const LAYOUT_TIMEOUT_MS = 6_000
++const REST_TIMEOUT_MS = 9_000
++const EDGE_TIMEOUT_MS = 4_000
+ /** Enough for the front page and every section block, without dragging the whole archive in. */
+ const MAX_ARTICLES = 60
+ 
+@@ -255,41 +255,46 @@ async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Pro
+   return res.json()
+ }
+ 
+-/** The full homepage payload: edge function first, PostgREST with the anon key second. */
++/** The full homepage payload: PostgREST with the anon key first, edge function second. */
+ async function fetchHomepage(): Promise<Record<string, unknown> | null> {
+-  try {
+-    const data = await fetchJson(`${EDGE}?resource=homepage`, { cache: 'no-store' }, FETCH_TIMEOUT_MS)
+-    if (data && typeof data === 'object' && !Array.isArray(data)) return data as Record<string, unknown>
+-  } catch {
+-    /* fall through to the direct read */
+-  }
+   try {
+     const data = await fetchJson(
+       `${REST}/rpc/newsroom_public_homepage`,
+       { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: ANON_KEY }, body: '{}' },
+-      FETCH_TIMEOUT_MS,
++      REST_TIMEOUT_MS,
+     )
+     if (data && typeof data === 'object' && !Array.isArray(data)) return data as Record<string, unknown>
++  } catch {
++    /* fall through to the edge function */
++  }
++  try {
++    const data = await fetchJson(`${EDGE}?resource=homepage`, { cache: 'no-store' }, EDGE_TIMEOUT_MS)
++    if (data && typeof data === 'object' && !Array.isArray(data)) return data as Record<string, unknown>
+   } catch {
+     /* the newsroom is unreachable: the app carries on with its own sources */
+   }
+   return null
+ }
+ 
+-/** The section order the CMS has set. Only the edge function serves it. */
+-async function fetchLayout(): Promise<SectionId[] | null> {
+-  try {
+-    const data = await fetchJson(`${EDGE}?resource=homepage-layout`, { cache: 'no-store' }, LAYOUT_TIMEOUT_MS)
+-    return mapNewsroomLayout(data)
+-  } catch {
+-    return null
++/** The section order the CMS has set: it is the order of the payload's own section blocks. */
++function layoutFromPayload(payload: Record<string, unknown>): SectionId[] | null {
++  const sections = payload.sections
++  if (!Array.isArray(sections)) return null
++  const slugs: string[] = []
++  for (const entry of sections) {
++    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
++      const slug = (entry as Record<string, unknown>).slug
++      if (typeof slug === 'string') slugs.push(slug)
++    }
+   }
++  return mapNewsroomLayout(slugs)
+ }
+ 
+ /** Read everything the app takes from the newsroom, or null when it is unreachable. */
+ export async function loadNewsroom(): Promise<NewsroomDesk | null> {
+-  const [payload, layout] = await Promise.all([fetchHomepage(), fetchLayout()])
++  const payload = await fetchHomepage()
+   if (!payload) return null
++  const layout = layoutFromPayload(payload)
+ 
+   const adsEnabled = payload.ads_enabled === true
+   const contact =
+-- 
+2.39.5
+
