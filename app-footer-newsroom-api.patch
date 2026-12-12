@@ -1,0 +1,60 @@
+From 22eb5e2d659b773971c1c397e1507c5ecff89168 Mon Sep 17 00:00:00 2001
+From: TowGo agent <agent@arena.local>
+Date: Sat, 12 Dec 2026 17:08:02 +0000
+Subject: [PATCH] Add the 180news API to the footer's Sources list
+
+A new '180news API' entry closes the Sources column, linking to the
+public homepage RPC with the anon key appended (public by design) so
+it opens straight to the live JSON payload the app reads. The plain
+REST root requires a service_role key, so the link targets the RPC
+the homepage itself uses.
+---
+ src/components/Chrome.tsx | 6 ++++++
+ src/lib/newsroom.ts       | 7 +++++++
+ 2 files changed, 13 insertions(+)
+
+diff --git a/src/components/Chrome.tsx b/src/components/Chrome.tsx
+index 16bceb8..38da3dd 100644
+--- a/src/components/Chrome.tsx
++++ b/src/components/Chrome.tsx
+@@ -6,6 +6,7 @@ import { PUBLISHERS } from '../lib/feed/sources'
+ import { useNews } from '../lib/news/store'
+ import { useSaved } from '../lib/saved'
+ import { Logo } from './Header'
++import { NEWSROOM_API_HREF } from '../lib/newsroom'
+ import { NewsletterSignup } from './NewsletterSignup'
+ import { SocialLinks } from './SocialLinks'
+ 
+@@ -142,6 +143,11 @@ export function Footer() {
+                 </a>
+               </li>
+             ))}
++            <li>
++              <a href={NEWSROOM_API_HREF} target="_blank" rel="noopener noreferrer" className={link}>
++                180news API
++              </a>
++            </li>
+           </ul>
+         </nav>
+ 
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index b0ea1b9..defd1c8 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -342,6 +342,13 @@ export function trackNewsroomView(item: string | undefined, path: string): void
+ /** Outcome of a newsletter sign-up: stored, already on the list, or failed. */
+ export type SubscribeResult = 'ok' | 'already' | 'error'
+ 
++/**
++ * The newsroom API in one click: the public homepage RPC with the anon key
++ * (a public credential by design) appended, so the footer's "180news API"
++ * link opens straight to the live JSON payload the app itself reads.
++ */
++export const NEWSROOM_API_HREF = `${REST}/rpc/newsroom_public_homepage?apikey=${ANON_KEY}`
++
+ /**
+  * Join the newsletter list. `newsroom_subscriptions` allows public inserts
+  * (RLS) and carries a unique index on email, so a repeat address comes back
+-- 
+2.39.5
+
