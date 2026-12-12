@@ -1,0 +1,399 @@
+From a925ac3dc32e40149b3b79a4cc1bab88fd02f540 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.local>
+Date: Sat, 12 Dec 2026 15:51:56 +0000
+Subject: [PATCH] Render newsroom HTML story bodies instead of showing the tags
+
+Newsroom articles store rich HTML bodies; the story page split the body
+on blank lines and escaped it, so readers saw literal <p> tags. Detect an
+HTML body, sanitize it with DOMPurify (new dependency) and render it with
+story typography; plain-text app articles keep the paragraph path. The
+share/copy text strips tags so clipboard output stays readable.
+---
+ package-lock.json   | 87 ++++++++++-----------------------------------
+ package.json        |  1 +
+ src/index.css       | 42 ++++++++++++++++++++++
+ src/pages/Story.tsx | 22 ++++++++----
+ 4 files changed, 78 insertions(+), 74 deletions(-)
+
+diff --git a/package-lock.json b/package-lock.json
+index 6b2fe45..32b516d 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1,14 +1,15 @@
+ {
+-  "name": "vite-react-ts",
++  "name": "180news",
+   "version": "0.0.0",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+-      "name": "vite-react-ts",
++      "name": "180news",
+       "version": "0.0.0",
+       "dependencies": {
+         "@tailwindcss/vite": "^4.2.1",
++        "dompurify": "^3.5.1",
+         "framer-motion": "^12.35.0",
+         "lucide-react": "^0.577.0",
+         "react": "^19.2.0",
+@@ -1004,9 +1005,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1108,9 +1106,6 @@
+       "cpu": [
+         "arm"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1124,9 +1119,6 @@
+       "cpu": [
+         "arm"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1140,9 +1132,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1156,9 +1145,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1172,9 +1158,6 @@
+       "cpu": [
+         "loong64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1188,9 +1171,6 @@
+       "cpu": [
+         "loong64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1204,9 +1184,6 @@
+       "cpu": [
+         "ppc64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1220,9 +1197,6 @@
+       "cpu": [
+         "ppc64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1236,9 +1210,6 @@
+       "cpu": [
+         "riscv64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1252,9 +1223,6 @@
+       "cpu": [
+         "riscv64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1268,9 +1236,6 @@
+       "cpu": [
+         "s390x"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1284,9 +1249,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1300,9 +1262,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1512,9 +1471,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1531,9 +1487,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1550,9 +1503,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1569,9 +1519,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1744,6 +1691,13 @@
+         "@types/react": "^19.3.0"
+       }
+     },
++    "node_modules/@types/trusted-types": {
++      "version": "2.0.7",
++      "resolved": "https://registry.npmjs.org/@types/trusted-types/-/trusted-types-2.0.7.tgz",
++      "integrity": "sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==",
++      "license": "MIT",
++      "optional": true
++    },
+     "node_modules/@typescript-eslint/eslint-plugin": {
+       "version": "8.71.0",
+       "resolved": "https://registry.npmjs.org/@typescript-eslint/eslint-plugin/-/eslint-plugin-8.71.0.tgz",
+@@ -2339,6 +2293,15 @@
+         "node": ">=8"
+       }
+     },
++    "node_modules/dompurify": {
++      "version": "3.5.1",
++      "resolved": "https://registry.npmjs.org/dompurify/-/dompurify-3.5.1.tgz",
++      "integrity": "sha512-9fRTM0QJhaSDzR2y4Ym59AW3J3wvNIsQrFQmDilCsExEA/Daks2t5UXh75tE38PB7v8S2/3+JP1UT89Zo9YvEg==",
++      "license": "(MPL-2.0 OR Apache-2.0)",
++      "optionalDependencies": {
++        "@types/trusted-types": "^2.0.7"
++      }
++    },
+     "node_modules/electron-to-chromium": {
+       "version": "1.5.444",
+       "resolved": "https://registry.npmjs.org/electron-to-chromium/-/electron-to-chromium-1.5.444.tgz",
+@@ -3120,9 +3083,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -3143,9 +3103,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -3166,9 +3123,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -3189,9 +3143,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+diff --git a/package.json b/package.json
+index 5d4667a..f6e71cc 100644
+--- a/package.json
++++ b/package.json
+@@ -15,6 +15,7 @@
+   },
+   "dependencies": {
+     "@tailwindcss/vite": "^4.2.1",
++    "dompurify": "^3.5.1",
+     "framer-motion": "^12.35.0",
+     "lucide-react": "^0.577.0",
+     "react": "^19.2.0",
+diff --git a/src/index.css b/src/index.css
+index f6d2fbc..e3f89f6 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -216,3 +216,45 @@
+     display: none;
+   }
+ }
++
++/* Rich story bodies rendered from the newsroom's HTML articles. */
++.article-body > * + * {
++  margin-top: 1.25em;
++}
++.article-body h2,
++.article-body h3 {
++  font-weight: 800;
++  line-height: 1.3;
++}
++.article-body a {
++  text-decoration: underline;
++  text-underline-offset: 3px;
++}
++.article-body ul,
++.article-body ol {
++  padding-left: 1.35em;
++}
++.article-body ul {
++  list-style: disc;
++}
++.article-body ol {
++  list-style: decimal;
++}
++.article-body li + li {
++  margin-top: 0.4em;
++}
++.article-body blockquote {
++  border-left: 4px solid var(--color-brand, #890303);
++  padding-left: 1em;
++}
++.article-body img {
++  border-radius: 0.75rem;
++}
++.article-body figure {
++  margin: 1.5em 0;
++}
++.article-body figcaption {
++  margin-top: 0.5em;
++  font-size: 14px;
++  color: var(--color-muted, #555);
++}
+diff --git a/src/pages/Story.tsx b/src/pages/Story.tsx
+index ad85e89..932e152 100644
+--- a/src/pages/Story.tsx
++++ b/src/pages/Story.tsx
+@@ -1,3 +1,4 @@
++import DOMPurify from 'dompurify'
+ import { Check, ChevronRight, Copy, ExternalLink, Eye, EyeOff, Link2, Pencil, Share2, Star } from 'lucide-react'
+ import { useEffect, useMemo, useState } from 'react'
+ import { Link, useParams } from 'react-router-dom'
+@@ -158,8 +159,13 @@ function OwnArticle({ item }: { item: NewsItem }) {
+   const { settings, articles, liveAt, patchArticle, readerState } = useControl()
+   const [copy, setCopy] = useState<'idle' | 'done' | 'failed'>('idle')
+   const paragraphs = (item.body ?? '').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
++  // Newsroom stories carry rich HTML bodies; app-written stories are plain text.
++  const htmlBody = item.body && /<[a-z][\s\S]*>/i.test(item.body)
++    ? DOMPurify.sanitize(item.body, { USE_PROFILES: { html: true }, ADD_ATTR: ['target'] })
++    : null
++  const plainBody = htmlBody ? (item.body ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : item.body ?? ''
+   const linkText = `${item.tags?.length ? `\n\nTags: ${item.tags.join(', ')}` : ''}${item.links?.length ? `\n\nLinks:\n${item.links.join('\n')}` : ''}`
+-  const articleText = `${item.title}\nBy ${item.author ?? 'a 180news reader'}\n\n${item.summary}\n\n${item.body ?? ''}`
++  const articleText = `${item.title}\nBy ${item.author ?? 'a 180news reader'}\n\n${item.summary}\n\n${plainBody}`
+   const fullText = articleText + linkText
+   // The publishing controls are for the signed-in team; readers see the article and nothing else.
+   const { status, user } = useAuth()
+@@ -192,11 +198,15 @@ function OwnArticle({ item }: { item: NewsItem }) {
+   return (
+     <>
+       <div className="mt-6 max-w-[64ch] space-y-5 text-[18px] leading-[1.7] text-body">
+-        {paragraphs.map((p, i) => (
+-          <p key={i} className="whitespace-pre-line">
+-            {p}
+-          </p>
+-        ))}
++        {htmlBody ? (
++          <div className="article-body" dangerouslySetInnerHTML={{ __html: htmlBody }} />
++        ) : (
++          paragraphs.map((p, i) => (
++            <p key={i} className="whitespace-pre-line">
++              {p}
++            </p>
++          ))
++        )}
+       </div>
+ 
+       {item.media && item.media.length > 0 && <ArticleMedia media={item.media} />}
+-- 
+2.39.5
+
