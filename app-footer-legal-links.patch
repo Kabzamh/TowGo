@@ -1,0 +1,76 @@
+From 29ff5dfcfaa64fa71c792a36b53bef00b69c9f79 Mon Sep 17 00:00:00 2001
+From: TowGo agent <agent@arena.local>
+Date: Sat, 12 Dec 2026 18:57:57 +0000
+Subject: [PATCH] Give Privacy and Terms their own Legal column in the footer
+
+The credits-bar links were too subtle to notice. The footer grid now
+reads Brand (4) | Sections (3) | Sources (3) | Legal (2), with a
+'Legal' heading matching the other columns and Privacy policy +
+Terms of use beneath it; the credits line goes back to a plain
+copyright sentence.
+---
+ src/components/Chrome.tsx | 30 ++++++++++++++++++------------
+ 1 file changed, 18 insertions(+), 12 deletions(-)
+
+diff --git a/src/components/Chrome.tsx b/src/components/Chrome.tsx
+index b0d7651..f0bfd74 100644
+--- a/src/components/Chrome.tsx
++++ b/src/components/Chrome.tsx
+@@ -126,7 +126,7 @@ export function Footer() {
+           </div>
+         </div>
+ 
+-        <nav aria-label="Footer sections" className="md:col-span-4">
++        <nav aria-label="Footer sections" className="md:col-span-3">
+           <h2 className="text-sm font-black uppercase tracking-[0.06em]">Sections</h2>
+           <ul className="mt-3 grid grid-cols-2 gap-x-6">
+             <li>
+@@ -149,7 +149,7 @@ export function Footer() {
+           </ul>
+         </nav>
+ 
+-        <nav aria-label="News sources" className="md:col-span-4">
++        <nav aria-label="News sources" className="md:col-span-3">
+           <h2 className="text-sm font-black uppercase tracking-[0.06em]">Sources</h2>
+           <ul className="mt-3 grid grid-cols-2 gap-x-6">
+             {Object.values(PUBLISHERS).map((p) => (
+@@ -167,20 +167,26 @@ export function Footer() {
+           </ul>
+         </nav>
+ 
++        <nav aria-label="Legal" className="md:col-span-2">
++          <h2 className="text-sm font-black uppercase tracking-[0.06em]">Legal</h2>
++          <ul className="mt-3">
++            <li>
++              <Link to="/privacy" className={link}>
++                Privacy policy
++              </Link>
++            </li>
++            <li>
++              <Link to="/terms" className={link}>
++                Terms of use
++              </Link>
++            </li>
++          </ul>
++        </nav>
+       </div>
+ 
+       <div className="border-t border-white/20">
+         <div className="wrap flex flex-col gap-2 py-5 text-[13px] leading-relaxed text-white/75 md:flex-row md:items-center md:justify-between">
+-          <p>
+-            © {year} 180news. Headlines, summaries and images belong to their respective publishers.{' '}
+-            <Link to="/privacy" className="underline hover:text-white">
+-              Privacy
+-            </Link>
+-            {' · '}
+-            <Link to="/terms" className="underline hover:text-white">
+-              Terms
+-            </Link>
+-          </p>
++          <p>© {year} 180news. Headlines, summaries and images belong to their respective publishers.</p>
+           <p>
+             Weather by{' '}
+             <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">
+-- 
+2.39.5
+
