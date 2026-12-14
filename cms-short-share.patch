@@ -1,0 +1,156 @@
+From 9882e8d72acc7376a018ff46361758dc48146512 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.ai>
+Date: Mon, 14 Dec 2026 22:55:02 +0000
+Subject: [PATCH] feat(cms): share buttons mint the short /s/ link, falling
+ back to the full story URL
+
+---
+ src/lib/shareUrl.ts          |  8 ++++++--
+ src/lib/shortUrl.ts          | 22 ++++++++++++++++++++++
+ src/pages/ArticleEditor.tsx  | 22 +++++++++++++++++++++-
+ src/pages/site/SiteStory.tsx | 25 +++++++++++++++++++++----
+ 4 files changed, 70 insertions(+), 7 deletions(-)
+ create mode 100644 src/lib/shortUrl.ts
+
+diff --git a/src/lib/shareUrl.ts b/src/lib/shareUrl.ts
+index 5bc4fc4..5c31f1c 100644
+--- a/src/lib/shareUrl.ts
++++ b/src/lib/shareUrl.ts
+@@ -5,7 +5,11 @@
+  * newsroom articles as `my-cms<id>` — shares must use that form or the
+  * link lands on the "story has moved on" page with no article meta.
+  */
+-export function publicStoryUrl(id: number | string): string {
++export function publicArticleId(id: number | string): string {
+   const s = String(id);
+-  return `https://www.180news.co.za/story/${s.startsWith('my-cms') ? s : `my-cms${s}`}`;
++  return s.startsWith('my-cms') ? s : `my-cms${s}`;
++}
++
++export function publicStoryUrl(id: number | string): string {
++  return `https://www.180news.co.za/story/${publicArticleId(id)}`;
+ }
+diff --git a/src/lib/shortUrl.ts b/src/lib/shortUrl.ts
+new file mode 100644
+index 0000000..d3540de
+--- /dev/null
++++ b/src/lib/shortUrl.ts
+@@ -0,0 +1,22 @@
++import { newsroomClient } from './newsroomReal';
++import { publicArticleId, publicStoryUrl } from './shareUrl';
++
++/**
++ * Short link for a share: mints (or reuses — the RPC is idempotent) a
++ * stable 6-character code through newsroom_short_mint and returns
++ * `https://www.180news.co.za/s/<code>`. Whenever the newsroom is slow or
++ * unreachable the full story URL comes back instead, so a share is never
++ * blocked by the shortener.
++ */
++export async function shortArticleUrl(id: number | string): Promise<string> {
++  const fallback = publicStoryUrl(id);
++  try {
++    const { data, error } = await newsroomClient().rpc('newsroom_short_mint', {
++      p_article_id: publicArticleId(id),
++    });
++    if (error || typeof data !== 'string' || !/^[A-Za-z0-9]{6}$/.test(data)) return fallback;
++    return `https://www.180news.co.za/s/${data}`;
++  } catch {
++    return fallback;
++  }
++}
+diff --git a/src/pages/ArticleEditor.tsx b/src/pages/ArticleEditor.tsx
+index a01e24b..76fba24 100644
+--- a/src/pages/ArticleEditor.tsx
++++ b/src/pages/ArticleEditor.tsx
+@@ -16,6 +16,7 @@ import { getSpeechRecognition, type SpeechRecognitionLike } from '../lib/speech'
+ import { IMAGE_SHAPES } from '../lib/types';
+ import type { Article, ArticleStatus, MediaAsset, MediaEmbed, MediaPlacement, Placement, Section, TranscriptSegment } from '../lib/types';
+ import { publicStoryUrl } from '../lib/shareUrl';
++import { shortArticleUrl } from '../lib/shortUrl';
+ 
+ const MEDIA_PLACEMENTS: Array<{ id: MediaPlacement; label: string; hint: string }> = [
+   { id: 'top', label: 'Above the story', hint: 'Right under the hero image, before the text' },
+@@ -597,7 +598,26 @@ export default function ArticleEditor() {
+   // apps without a server-side Graph API integration), plus a ready-made
+   // caption staff can paste straight into a Facebook post or WhatsApp
+   // status update.
+-  const storyShareUrl = article ? publicStoryUrl(article.id) : '';
++  const articleId = article?.id;
++  const [mintedShare, setMintedShare] = useState<{ id: number | string; url: string } | null>(null);
++  useEffect(() => {
++    if (articleId == null) return;
++    let alive = true;
++    void shortArticleUrl(articleId).then((url) => {
++      if (alive) setMintedShare({ id: articleId, url });
++    });
++    return () => {
++      alive = false;
++    };
++  }, [articleId]);
++  // Full link until the short code arrives (or forever, if the newsroom is
++  // unreachable) — sharing never waits on the shortener.
++  const storyShareUrl =
++    articleId == null
++      ? ''
++      : mintedShare && mintedShare.id === articleId
++        ? mintedShare.url
++        : publicStoryUrl(articleId);
+   const shareCaption = article
+     ? [article.headline, article.summary, storyShareUrl].filter(Boolean).join('\n\n')
+     : '';
+diff --git a/src/pages/site/SiteStory.tsx b/src/pages/site/SiteStory.tsx
+index 60da078..7d18b2b 100644
+--- a/src/pages/site/SiteStory.tsx
++++ b/src/pages/site/SiteStory.tsx
+@@ -8,6 +8,7 @@ import { MediaPlayer } from '../../components/MediaPlayer';
+ import { AdBanner, pickAds } from '../../components/AdBanner';
+ import type { AdSlot, Article } from '../../lib/types';
+ import { publicStoryUrl } from '../../lib/shareUrl';
++import { shortArticleUrl } from '../../lib/shortUrl';
+ 
+ /** Reader-facing share row — opens Facebook's and WhatsApp's own share
+  * dialogs with the story's headline and canonical link, plus a one-click
+@@ -15,20 +16,36 @@ import { publicStoryUrl } from '../../lib/shareUrl';
+  * but for anyone reading a published story on the public site. */
+ function ShareRow({ article, storyUrl }: { article: Article; storyUrl: string }) {
+   const [copied, setCopied] = useState(false);
++  const [minted, setMinted] = useState<{ key: string; url: string } | null>(null);
++
++  // Swap the full story link for the short /s/ code as soon as the newsroom
++  // mints one; the full link stays in place until then (and forever if the
++  // newsroom is unreachable) so sharing never waits on the shortener.
++  useEffect(() => {
++    const key = `${article.id}:${storyUrl}`;
++    let alive = true;
++    void shortArticleUrl(article.id).then((short) => {
++      if (alive) setMinted({ key, url: short });
++    });
++    return () => {
++      alive = false;
++    };
++  }, [storyUrl, article.id]);
++  const url = minted && minted.key === `${article.id}:${storyUrl}` ? minted.url : storyUrl;
+ 
+   const shareToFacebook = () => {
+-    const url = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(storyUrl)}&quote=${encodeURIComponent(article.headline)}`;
+-    window.open(url, 'facebook-share', 'noopener,noreferrer,width=600,height=640');
++    const target = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}&quote=${encodeURIComponent(article.headline)}`;
++    window.open(target, 'facebook-share', 'noopener,noreferrer,width=600,height=640');
+   };
+ 
+   const shareToWhatsApp = () => {
+-    const text = `${article.headline}\n\n${storyUrl}`;
++    const text = `${article.headline}\n\n${url}`;
+     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+   };
+ 
+   const copyLink = async () => {
+     try {
+-      await navigator.clipboard.writeText(storyUrl);
++      await navigator.clipboard.writeText(url);
+     } catch {
+       /* clipboard unavailable — the link is still visible in the address bar */
+     }
+-- 
+2.39.5
+
