@@ -1,0 +1,40 @@
+From 6db054d25f2fc899bed0a5fb605edf87a648c40b Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.ai>
+Date: Mon, 14 Dec 2026 21:35:17 +0000
+Subject: [PATCH] fix(cms): share articles by their public www URL so forwards
+ show the thumbnail
+
+---
+ src/pages/ArticleEditor.tsx  | 2 +-
+ src/pages/site/SiteStory.tsx | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/pages/ArticleEditor.tsx b/src/pages/ArticleEditor.tsx
+index dbaa1a6..55181ca 100644
+--- a/src/pages/ArticleEditor.tsx
++++ b/src/pages/ArticleEditor.tsx
+@@ -596,7 +596,7 @@ export default function ArticleEditor() {
+   // apps without a server-side Graph API integration), plus a ready-made
+   // caption staff can paste straight into a Facebook post or WhatsApp
+   // status update.
+-  const storyShareUrl = article ? `${window.location.origin}/site/story/${article.id}` : '';
++  const storyShareUrl = article ? `https://www.180news.co.za/story/${article.id}` : '';
+   const shareCaption = article
+     ? [article.headline, article.summary, storyShareUrl].filter(Boolean).join('\n\n')
+     : '';
+diff --git a/src/pages/site/SiteStory.tsx b/src/pages/site/SiteStory.tsx
+index 70e1802..15c40f6 100644
+--- a/src/pages/site/SiteStory.tsx
++++ b/src/pages/site/SiteStory.tsx
+@@ -136,7 +136,7 @@ export default function SiteStory() {
+           {data.publish_at ? ` · ${fmtDate(data.publish_at)}` : ''}
+         </p>
+ 
+-        <ShareRow article={data} storyUrl={`${window.location.origin}/site/story/${data.id}`} />
++        <ShareRow article={data} storyUrl={`https://www.180news.co.za/story/${data.id}`} />
+ 
+         {data.image_url && (
+           <figure className="mt-6">
+-- 
+2.39.5
+
