@@ -1,0 +1,190 @@
+From ece474fafdae4b1c339e61c688b39a710c63f581 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.ai>
+Date: Mon, 14 Dec 2026 18:41:04 +0000
+Subject: [PATCH] feat(cms): redesign the Show live preview as a browser window
+ with viewport presets
+
+---
+ src/components/Layout.tsx | 97 +++++++++++++++++++++++++++++++++------
+ 1 file changed, 82 insertions(+), 15 deletions(-)
+
+diff --git a/src/components/Layout.tsx b/src/components/Layout.tsx
+index 7992827..9d461c1 100644
+--- a/src/components/Layout.tsx
++++ b/src/components/Layout.tsx
+@@ -33,6 +33,10 @@ import {
+   Workflow,
+   ChartColumn,
+   ScrollText,
++  Lock,
++  Monitor,
++  Smartphone,
++  Tablet,
+ } from 'lucide-react';
+ import { useCallback, useEffect, useRef, useState } from 'react';
+ import { useLocation } from 'react-router-dom';
+@@ -89,35 +93,49 @@ const nav = [
+   },
+ ];
+ 
+-/** Desktop live preview of /site — forced wide viewport so it never looks mobile */
+-function LiveNewsPreview({ reloadKey }: { reloadKey: number }) {
++/** Live preview of /site — a scaled browser window onto the news app, at a
++ *  chosen viewport width (desktop / tablet / mobile) so the desk can see how
++ *  stories render on each screen before readers do. */
++function LiveNewsPreview({
++  reloadKey,
++  viewport,
++  onScale,
++}: {
++  reloadKey: number;
++  viewport: number;
++  onScale?: (scale: number) => void;
++}) {
+   const shellRef = useRef<HTMLDivElement>(null);
+   const [scale, setScale] = useState(0.5);
+-  const deskWidth = 1440;
++  const [offset, setOffset] = useState(0);
+ 
+   useEffect(() => {
+     const el = shellRef.current;
+     if (!el) return;
+     const measure = () => {
+-      const w = el.clientWidth || deskWidth / 2;
+-      setScale(Math.min(1, w / deskWidth));
++      const w = el.clientWidth || viewport / 2;
++      const next = Math.min(1, w / viewport);
++      setScale(next);
++      setOffset(Math.max(0, (w - viewport * next) / 2));
++      onScale?.(next);
+     };
+     measure();
+     const ro = new ResizeObserver(measure);
+     ro.observe(el);
+     return () => ro.disconnect();
+-  }, []);
++  }, [viewport, onScale]);
+ 
+   return (
+-    <div ref={shellRef} className="relative h-full min-h-0 w-full overflow-hidden bg-wash">
++    <div ref={shellRef} className="relative h-full min-h-0 w-full overflow-hidden bg-[#e9edf1]">
+       <iframe
+         key={reloadKey}
+         title="Live 180news app"
+         src="/site"
+-        className="absolute top-0 left-0 border-0 bg-paper"
++        className="absolute top-0 left-0 border-0 bg-paper shadow-[0_18px_50px_-18px_rgba(15,23,42,0.45)]"
+         style={{
+-          width: deskWidth,
++          width: viewport,
+           height: scale > 0 ? `${100 / scale}%` : '200%',
++          left: offset,
+           transform: `scale(${scale})`,
+           transformOrigin: 'top left',
+         }}
+@@ -137,8 +155,17 @@ export default function Layout() {
+   const [previewKey, setPreviewKey] = useState(0);
+   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
+   const [justSynced, setJustSynced] = useState(false);
++  const [previewViewport, setPreviewViewport] = useState(1440);
++  const [previewScale, setPreviewScale] = useState(1);
++  const [reloadSpin, setReloadSpin] = useState(false);
+ 
+   const refreshPreview = useCallback(() => setPreviewKey((k) => k + 1), []);
++  const handlePreviewScale = useCallback((s: number) => setPreviewScale(s), []);
++  const reloadPreview = useCallback(() => {
++    refreshPreview();
++    setReloadSpin(true);
++    window.setTimeout(() => setReloadSpin(false), 700);
++  }, [refreshPreview]);
+ 
+   // Refresh live pane when desk routes that affect the public site change
+   useEffect(() => {
+@@ -350,7 +377,7 @@ export default function Layout() {
+                     </>
+                   )}
+                 </button>
+-                <Button size="sm" variant="outline" className="h-8" onClick={refreshPreview} icon={<RefreshCw className="h-3.5 w-3.5" />}>
++                <Button size="sm" variant="outline" className="h-8" onClick={reloadPreview} icon={<RefreshCw className="h-3.5 w-3.5" />}>
+                   Refresh live
+                 </Button>
+                 <Link to="/articles/new">
+@@ -370,7 +397,7 @@ export default function Layout() {
+         </div>
+       </div>
+ 
+-      {/* Live news app — other half, desktop viewport (not mobile) */}
++      {/* Live news app — other half, framed as a browser window (desktop only) */}
+       {previewOn && (
+         <section className="hidden min-h-0 w-1/2 flex-col border-l border-line/60 bg-paper lg:flex">
+           <div className="glass-dark flex h-12 shrink-0 items-center gap-3 rounded-none border-x-0 border-t-0 px-4 text-white">
+@@ -382,22 +409,62 @@ export default function Layout() {
+                   ? 'Synced just now'
+                   : lastSyncedAt
+                     ? `Synced ${lastSyncedAt.toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit', hour12: false })}`
+-                    : 'Desktop preview · updates as you edit'}
++                    : 'Updates as you edit'}
+               </span>
+             </p>
+             <button
+               type="button"
+-              onClick={refreshPreview}
++              onClick={reloadPreview}
+               className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-bold text-white/90 hover:text-white"
+             >
+-              <RefreshCw className="h-3.5 w-3.5" /> Reload
++              <RefreshCw className={cn('h-3.5 w-3.5', reloadSpin && 'animate-spin')} /> Reload
+             </button>
+             <Link to="/site" target="_blank" className="text-sm font-bold text-brand-bright hover:underline">
+               Open ↗
+             </Link>
+           </div>
++
++          {/* Browser chrome: traffic lights, live URL, viewport presets, zoom */}
++          <div className="flex h-9 shrink-0 items-center gap-2.5 border-b border-line bg-wash px-3">
++            <span className="flex shrink-0 gap-1.5" aria-hidden>
++              <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
++              <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
++              <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
++            </span>
++            <span className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-0.5 text-[12px] font-medium text-muted">
++              <Lock className="h-3 w-3 shrink-0 text-emerald-600" aria-hidden />
++              <span className="truncate">www.180news.co.za</span>
++            </span>
++            <span className="flex shrink-0 items-center gap-1" role="group" aria-label="Preview width">
++              {([
++                { id: 'desktop', label: 'Desktop', w: 1440, Icon: Monitor },
++                { id: 'tablet', label: 'Tablet', w: 768, Icon: Tablet },
++                { id: 'mobile', label: 'Mobile', w: 390, Icon: Smartphone },
++              ] as const).map(({ id, label, w, Icon }) => (
++                <button
++                  key={id}
++                  type="button"
++                  title={`${label} · ${w}px`}
++                  aria-label={`${label} preview`}
++                  aria-pressed={previewViewport === w}
++                  onClick={() => setPreviewViewport(w)}
++                  className={cn(
++                    'inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-bold',
++                    previewViewport === w ? 'bg-navy text-white' : 'text-muted hover:bg-navy-tint hover:text-navy',
++                  )}
++                >
++                  <Icon className="h-3.5 w-3.5" aria-hidden />
++                  {label}
++                </button>
++              ))}
++            </span>
++            <span className="shrink-0 text-[11px] font-bold tabular-nums text-muted" title="Preview zoom">
++              {Math.round(previewScale * 100)}%
++            </span>
++          </div>
++
+           <div className="min-h-0 flex-1">
+-            <LiveNewsPreview reloadKey={previewKey} />
++            <LiveNewsPreview reloadKey={previewKey} viewport={previewViewport} onScale={handlePreviewScale} />
+           </div>
+         </section>
+       )}
+-- 
+2.39.5
+
