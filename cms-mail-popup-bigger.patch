@@ -1,0 +1,108 @@
+From 1342a64d3a2645227a5cc9e207e468d30ebd95be Mon Sep 17 00:00:00 2001
+From: Agent <agent@arena.local>
+Date: Mon, 14 Dec 2026 23:41:13 +0000
+Subject: [PATCH] Mail: bigger new-mail pop-up window
+
+Panel 512px -> 768px (max-w-3xl) and 80vh -> 85vh, with larger header
+badge, message rows (11px avatars, base-size names and subjects, more
+padding) and taller footer buttons so the arrival reads across the desk
+instead of whispering.
+---
+ src/components/NewMailDialog.tsx | 36 ++++++++++++++++----------------
+ 1 file changed, 18 insertions(+), 18 deletions(-)
+
+diff --git a/src/components/NewMailDialog.tsx b/src/components/NewMailDialog.tsx
+index 0198973..8489f33 100644
+--- a/src/components/NewMailDialog.tsx
++++ b/src/components/NewMailDialog.tsx
+@@ -49,21 +49,21 @@ export function NewMailDialog({
+       onClick={onDismiss}
+     >
+       <div
+-        className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-xl bg-paper shadow-2xl"
++        className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-paper shadow-2xl"
+         onClick={(e) => e.stopPropagation()}
+       >
+-        <div className="flex items-center gap-2 border-b border-line bg-wash px-4 py-3">
+-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-navy text-white">
+-            <MailIcon className="h-4 w-4" aria-hidden />
++        <div className="flex items-center gap-3 border-b border-line bg-wash px-5 py-4">
++          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-navy text-white">
++            <MailIcon className="h-5 w-5" aria-hidden />
+           </span>
+           <div className="min-w-0 flex-1">
+-            <p className="truncate text-sm font-bold text-ink">{title}</p>
+-            <p className="text-xs text-muted">{fmtDate(items[0]?.at ?? null)}</p>
++            <p className="truncate text-base font-bold text-ink">{title}</p>
++            <p className="text-sm text-muted">{fmtDate(items[0]?.at ?? null)}</p>
+           </div>
+           <button
+             type="button"
+             onClick={onDismiss}
+-            className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-off hover:bg-line hover:text-ink"
++            className="grid h-9 w-9 cursor-pointer place-items-center rounded-lg text-off hover:bg-line hover:text-ink"
+             aria-label="Dismiss"
+           >
+             <X className="h-4 w-4" />
+@@ -76,47 +76,47 @@ export function NewMailDialog({
+               key={item.id}
+               type="button"
+               onClick={() => onRead(item)}
+-              className="flex w-full cursor-pointer items-start gap-3 px-4 py-3 text-left hover:bg-wash"
++              className="flex w-full cursor-pointer items-start gap-4 px-5 py-4 text-left hover:bg-wash"
+             >
+-              <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-tint text-sm font-black text-navy">
++              <span className="mt-0.5 grid h-11 w-11 shrink-0 place-items-center rounded-full bg-brand-tint text-base font-black text-navy">
+                 {(item.from || '?').trim().charAt(0).toUpperCase()}
+               </span>
+               <span className="min-w-0 flex-1">
+                 <span className="flex items-center gap-2">
+-                  <span className="truncate text-sm font-bold text-ink">{item.kind === 'alert' ? '180news alert' : item.from}</span>
++                  <span className="truncate text-base font-bold text-ink">{item.kind === 'alert' ? '180news alert' : item.from}</span>
+                   {item.kind === 'alert' && (
+-                    <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-amber-700">
++                    <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-black uppercase tracking-wide text-amber-700">
+                       Alert
+                     </span>
+                   )}
+                 </span>
+-                <span className="mt-0.5 block truncate text-sm text-body">{item.subject || '(no subject)'}</span>
++                <span className="mt-1 block truncate text-base text-body">{item.subject || '(no subject)'}</span>
+               </span>
+             </button>
+           ))}
+         </div>
+ 
+-        <div className="flex flex-wrap items-center gap-2 border-t border-line bg-wash px-4 py-3">
++        <div className="flex flex-wrap items-center gap-3 border-t border-line bg-wash px-5 py-4">
+           <button
+             type="button"
+             onClick={onCreate}
+-            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-navy px-3.5 text-sm font-bold text-white hover:bg-navy-deep"
++            className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg bg-navy px-5 text-base font-bold text-white hover:bg-navy-deep"
+           >
+-            <PenLine className="h-4 w-4" aria-hidden />
++            <PenLine className="h-5 w-5" aria-hidden />
+             Create
+           </button>
+           <button
+             type="button"
+             onClick={onOpenMail}
+-            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-paper px-3.5 text-sm font-bold text-ink hover:border-line-strong"
++            className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-line bg-paper px-5 text-base font-bold text-ink hover:border-line-strong"
+           >
+-            <Inbox className="h-4 w-4" aria-hidden />
++            <Inbox className="h-5 w-5" aria-hidden />
+             Open Mail
+           </button>
+           <button
+             type="button"
+             onClick={onDismiss}
+-            className="ml-auto h-9 cursor-pointer rounded-lg px-3 text-sm font-bold text-muted hover:text-ink"
++            className="ml-auto h-11 cursor-pointer rounded-lg px-4 text-base font-bold text-muted hover:text-ink"
+           >
+             Dismiss
+           </button>
+-- 
+2.39.5
+
