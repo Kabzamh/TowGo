@@ -1,0 +1,319 @@
+From 6393b0dcda315615aea841c226b8eca56aff4e24 Mon Sep 17 00:00:00 2001
+From: Agent <agent@arena.local>
+Date: Mon, 14 Dec 2026 23:30:28 +0000
+Subject: [PATCH] Mail: new-mail pop-up window with Read, Create and dismiss
+ actions
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Fresh mail that lands while the CMS is open now raises a pop-up window
+instead of a fleeting toast: the batch of new messages and alerts, each
+row clickable to Read it in the reading popup, plus Create (new message),
+Open Mail and Dismiss. The provider still plays the chime and posts the
+desktop notification; this gives the arrival something you can act on.
+
+Mail starts honouring its own deep links: /mail?m= opens the message once
+the list settles, /mail?compose=1 starts a new one, ?folder= picks the
+folder — so the pop-up and the desktop notification both land somewhere
+real. mailPath previously pointed at /mail/inbox and /mail/alerts, routes
+that do not exist (the app only serves /mail), so notification clicks
+404'd; it now builds /mail?m= like everything else.
+---
+ src/components/NewMailDialog.tsx | 127 +++++++++++++++++++++++++++++++
+ src/contexts/MailContext.tsx     |  35 +++++++--
+ src/lib/mail.ts                  |   3 +-
+ src/pages/Mail.tsx               |  41 +++++++++-
+ 4 files changed, 199 insertions(+), 7 deletions(-)
+ create mode 100644 src/components/NewMailDialog.tsx
+
+diff --git a/src/components/NewMailDialog.tsx b/src/components/NewMailDialog.tsx
+new file mode 100644
+index 0000000..0198973
+--- /dev/null
++++ b/src/components/NewMailDialog.tsx
+@@ -0,0 +1,127 @@
++import { useEffect } from 'react';
++import { Inbox, Mail as MailIcon, PenLine, X } from 'lucide-react';
++import { fmtDate } from './ui';
++import type { MailSummary } from '../lib/mail';
++
++type NewItem = MailSummary['recent'][number];
++
++/**
++ * The pop-up window for new mail: what just arrived, with the three things
++ * a desk wants to do about it — Read it (opens the reading pop-up on the
++ * Mail page), Create a message, or Open Mail and look around. Shown by the
++ * mail provider the moment fresh messages land; dismissing is final for
++ * that batch (the unread counts keep it honest either way).
++ */
++export function NewMailDialog({
++  items,
++  onRead,
++  onCreate,
++  onOpenMail,
++  onDismiss,
++}: {
++  items: NewItem[];
++  onRead: (item: NewItem) => void;
++  onCreate: () => void;
++  onOpenMail: () => void;
++  onDismiss: () => void;
++}) {
++  useEffect(() => {
++    const onKey = (e: KeyboardEvent) => {
++      if (e.key === 'Escape') onDismiss();
++    };
++    window.addEventListener('keydown', onKey);
++    return () => window.removeEventListener('keydown', onKey);
++  }, [onDismiss]);
++
++  const one = items.length === 1 ? items[0] : null;
++  const title = one
++    ? one.kind === 'alert'
++      ? 'New alert'
++      : `New message from ${one.from}`
++    : `${items.length} new in Mail`;
++
++  return (
++    <div
++      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-3 backdrop-blur-sm sm:p-6"
++      role="dialog"
++      aria-modal="true"
++      aria-label="New mail"
++      onClick={onDismiss}
++    >
++      <div
++        className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-xl bg-paper shadow-2xl"
++        onClick={(e) => e.stopPropagation()}
++      >
++        <div className="flex items-center gap-2 border-b border-line bg-wash px-4 py-3">
++          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-navy text-white">
++            <MailIcon className="h-4 w-4" aria-hidden />
++          </span>
++          <div className="min-w-0 flex-1">
++            <p className="truncate text-sm font-bold text-ink">{title}</p>
++            <p className="text-xs text-muted">{fmtDate(items[0]?.at ?? null)}</p>
++          </div>
++          <button
++            type="button"
++            onClick={onDismiss}
++            className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-off hover:bg-line hover:text-ink"
++            aria-label="Dismiss"
++          >
++            <X className="h-4 w-4" />
++          </button>
++        </div>
++
++        <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-line">
++          {items.map((item) => (
++            <button
++              key={item.id}
++              type="button"
++              onClick={() => onRead(item)}
++              className="flex w-full cursor-pointer items-start gap-3 px-4 py-3 text-left hover:bg-wash"
++            >
++              <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-tint text-sm font-black text-navy">
++                {(item.from || '?').trim().charAt(0).toUpperCase()}
++              </span>
++              <span className="min-w-0 flex-1">
++                <span className="flex items-center gap-2">
++                  <span className="truncate text-sm font-bold text-ink">{item.kind === 'alert' ? '180news alert' : item.from}</span>
++                  {item.kind === 'alert' && (
++                    <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-amber-700">
++                      Alert
++                    </span>
++                  )}
++                </span>
++                <span className="mt-0.5 block truncate text-sm text-body">{item.subject || '(no subject)'}</span>
++              </span>
++            </button>
++          ))}
++        </div>
++
++        <div className="flex flex-wrap items-center gap-2 border-t border-line bg-wash px-4 py-3">
++          <button
++            type="button"
++            onClick={onCreate}
++            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-navy px-3.5 text-sm font-bold text-white hover:bg-navy-deep"
++          >
++            <PenLine className="h-4 w-4" aria-hidden />
++            Create
++          </button>
++          <button
++            type="button"
++            onClick={onOpenMail}
++            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-paper px-3.5 text-sm font-bold text-ink hover:border-line-strong"
++          >
++            <Inbox className="h-4 w-4" aria-hidden />
++            Open Mail
++          </button>
++          <button
++            type="button"
++            onClick={onDismiss}
++            className="ml-auto h-9 cursor-pointer rounded-lg px-3 text-sm font-bold text-muted hover:text-ink"
++          >
++            Dismiss
++          </button>
++        </div>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/contexts/MailContext.tsx b/src/contexts/MailContext.tsx
+index ead1368..d174e2f 100644
+--- a/src/contexts/MailContext.tsx
++++ b/src/contexts/MailContext.tsx
+@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
+ import { useLocation, useNavigate } from 'react-router-dom';
+ import { api } from '../lib/api';
+ import { MAIL, chime, deviceAlerts, mailPath, type MailSummary, type SyncResult } from '../lib/mail';
+-import { useToast } from '../components/ui';
++import { NewMailDialog } from '../components/NewMailDialog';
+ import { useMember } from './AuthContext';
+ 
+ interface MailState extends MailSummary {
+@@ -26,10 +26,11 @@ const POLL_MS = 30000;
+  */
+ export function MailProvider({ children }: { children: ReactNode }) {
+   const member = useMember();
+-  const toast = useToast();
+   const navigate = useNavigate();
+   const location = useLocation();
+   const [summary, setSummary] = useState<MailSummary>(EMPTY);
++  /** Fresh mail waiting in the pop-up; null once dismissed or opened. */
++  const [incoming, setIncoming] = useState<MailSummary['recent'] | null>(null);
+   const seenKey = `180news-cms:mail-seen:${member.id}`;
+   const tick = useRef(0);
+ 
+@@ -59,7 +60,9 @@ export function MailProvider({ children }: { children: ReactNode }) {
+       const one = fresh.length === 1 ? fresh[0] : null;
+       const title = one ? (one.kind === 'alert' ? one.subject : `New message from ${one.from}`) : `${fresh.length} new in Mail`;
+       const text = one ? (one.kind === 'alert' ? 'A new alert in Mail.' : one.subject) : fresh.map((r) => r.subject).join(' · ');
+-      toast(one ? (one.kind === 'alert' ? `Alert: ${one.subject}` : `New message from ${one.from}: ${one.subject}`) : `${fresh.length} new messages and alerts in Mail.`);
++      // The pop-up window carries the announcement now — Read, Create and
++      // dismissal live on it, so the plain toast would be double reporting.
++      setIncoming(fresh);
+ 
+       const device = deviceAlerts();
+       if (device.sound) chime();
+@@ -76,7 +79,7 @@ export function MailProvider({ children }: { children: ReactNode }) {
+         }
+       }
+     },
+-    [navigate, seenKey, toast],
++    [navigate, seenKey],
+   );
+ 
+   const load = useCallback(async () => {
+@@ -161,7 +164,29 @@ export function MailProvider({ children }: { children: ReactNode }) {
+     return () => window.clearTimeout(timer);
+   }, [total, location.pathname]);
+ 
+-  return <MailContext.Provider value={{ ...summary, total, refresh, imports, checkMailbox }}>{children}</MailContext.Provider>;
++  return (
++    <MailContext.Provider value={{ ...summary, total, refresh, imports, checkMailbox }}>
++      {children}
++      {incoming && (
++        <NewMailDialog
++          items={incoming}
++          onRead={(it) => {
++            setIncoming(null);
++            navigate(mailPath(it));
++          }}
++          onCreate={() => {
++            setIncoming(null);
++            navigate('/mail?compose=1');
++          }}
++          onOpenMail={() => {
++            setIncoming(null);
++            navigate('/mail');
++          }}
++          onDismiss={() => setIncoming(null)}
++        />
++      )}
++    </MailContext.Provider>
++  );
+ }
+ 
+ export const useMail = () => useContext(MailContext);
+diff --git a/src/lib/mail.ts b/src/lib/mail.ts
+index d261804..6173308 100644
+--- a/src/lib/mail.ts
++++ b/src/lib/mail.ts
+@@ -232,4 +232,5 @@ export function chime() {
+ }
+ 
+ /** Where a message opens in the CMS. */
+-export const mailPath = (item: { id: number; kind: 'mail' | 'alert' }) => `/mail/${item.kind === 'alert' ? 'alerts' : 'inbox'}?m=${item.id}`;
++/** Where a message lives: the Mail page reads ?m= and opens the reading popup. */
++export const mailPath = (item: { id: number; kind: 'mail' | 'alert' }) => `/mail?m=${item.id}`;
+diff --git a/src/pages/Mail.tsx b/src/pages/Mail.tsx
+index c309b47..9aa649e 100644
+--- a/src/pages/Mail.tsx
++++ b/src/pages/Mail.tsx
+@@ -7,6 +7,7 @@ import {
+ import { useApi } from '../hooks/useApi';
+ import { api, ApiError, errMsg } from '../lib/api';
+ import { useDebounced } from '../hooks/useLoad';
++import { useSearchParams } from 'react-router-dom';
+ import {
+   Card, Button, Select, Spinner, ErrorBox, Toast, Empty, fmtDate, cn,
+ } from '../components/ui';
+@@ -109,7 +110,7 @@ export default function MailPage() {
+     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+   }, [directory.data]);
+ 
+-  const items = list.data?.items || [];
++  const items = useMemo(() => list.data?.items || [], [list.data]);
+   const selected = items.find((m) => m.id === selectedId) || null;
+   const flash = (msg: string) => {
+     setToast(msg);
+@@ -144,6 +145,44 @@ export default function MailPage() {
+     return () => window.removeEventListener('keydown', onKey);
+   }, [selectedId]);
+ 
++  // Deep links from the new-mail pop-up and desktop notifications:
++  // /mail?folder=inbox&m=123 opens the reading popup, ?compose=1 starts a
++  // new message. The parameters are spent in one pass, so navigating here
++  // again with fresh ones still works.
++  const [params, setParams] = useSearchParams();
++  const pendingOpen = useRef<number | null>(null);
++  useEffect(() => {
++    const folder = params.get('folder');
++    const m = params.get('m');
++    const composeParam = params.get('compose');
++    // Deep links arrive from outside; adopting the folder the URL asks for
++    // is the one sync setState here — React's own URL-to-state pattern.
++    // eslint-disable-next-line react-hooks/set-state-in-effect
++    if (folder && FOLDERS.some((f) => f.id === folder) && folder !== box) setBox(folder as Box);
++    if (m && /^\d+$/.test(m)) pendingOpen.current = Number(m);
++    if (composeParam === '1') {
++      setToEmail('');
++      setSubject('');
++      setBody('');
++      setDraftId(null);
++      setFields({});
++      setCompose(true);
++      setComposeMinimized(false);
++      setSelectedId(null);
++    }
++    if (folder || m || composeParam) setParams(new URLSearchParams(), { replace: true });
++  }, [params, box, setParams]);
++
++  // The message may be in a folder that only just started loading; open it
++  // once the list has settled, or give up cleanly if it is not there.
++  useEffect(() => {
++    if (pendingOpen.current == null || list.loading || !list.data) return;
++    const target = pendingOpen.current;
++    pendingOpen.current = null;
++    const found = items.find((m) => m.id === target);
++    if (found) setSelectedId(found.id);
++  }, [list.loading, list.data, items]);
++
+   // Autosave to Drafts while composing — the same quiet background save
+   // Gmail does the moment you start typing a message.
+   useEffect(() => {
+-- 
+2.39.5
+
