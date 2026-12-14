@@ -1,0 +1,37 @@
+From 2364cc359c45fc68864fab68e06129e0b6c98949 Mon Sep 17 00:00:00 2001
+From: Agent <agent@arena.local>
+Date: Mon, 14 Dec 2026 23:45:39 +0000
+Subject: [PATCH] Mail: new-mail pop-up goes near full-screen
+
+768px still read as a small dialog on a desk monitor, so the panel now
+takes 96vw capped at 1280px and 92vh, with an 18px title. The arrival
+should own the screen until it is dealt with.
+---
+ src/components/NewMailDialog.tsx | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/components/NewMailDialog.tsx b/src/components/NewMailDialog.tsx
+index 8489f33..9b57eaa 100644
+--- a/src/components/NewMailDialog.tsx
++++ b/src/components/NewMailDialog.tsx
+@@ -49,7 +49,7 @@ export function NewMailDialog({
+       onClick={onDismiss}
+     >
+       <div
+-        className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-paper shadow-2xl"
++        className="flex max-h-[92vh] w-[96vw] max-w-7xl flex-col overflow-hidden rounded-xl bg-paper shadow-2xl"
+         onClick={(e) => e.stopPropagation()}
+       >
+         <div className="flex items-center gap-3 border-b border-line bg-wash px-5 py-4">
+@@ -57,7 +57,7 @@ export function NewMailDialog({
+             <MailIcon className="h-5 w-5" aria-hidden />
+           </span>
+           <div className="min-w-0 flex-1">
+-            <p className="truncate text-base font-bold text-ink">{title}</p>
++            <p className="truncate text-lg font-bold text-ink">{title}</p>
+             <p className="text-sm text-muted">{fmtDate(items[0]?.at ?? null)}</p>
+           </div>
+           <button
+-- 
+2.39.5
+
