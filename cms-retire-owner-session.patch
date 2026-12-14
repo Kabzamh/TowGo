@@ -1,0 +1,33 @@
+From f3a48f3cb8ccfe04e789d9a90562d7bd06fe25f9 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.ai>
+Date: Mon, 14 Dec 2026 17:57:10 +0000
+Subject: [PATCH] fix(cms): sign devices out of the retired owner@ demo session
+ on load
+
+---
+ src/lib/supabase.ts | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/src/lib/supabase.ts b/src/lib/supabase.ts
+index 62ac5b8..bf37fb2 100644
+--- a/src/lib/supabase.ts
++++ b/src/lib/supabase.ts
+@@ -46,7 +46,14 @@ function buildSession(userId: string, email: string): Session {
+ function readSession(): Session | null {
+   try {
+     const raw = localStorage.getItem(SESSION_KEY);
+-    return raw ? (JSON.parse(raw) as Session) : null;
++    const session = raw ? (JSON.parse(raw) as Session) : null;
++    // The owner@ demo profile is retired: any device still holding its
++    // session is signed out of it on the next read, not just refused at login.
++    if (session?.user?.email?.toLowerCase() === 'owner@180news.co.za') {
++      localStorage.removeItem(SESSION_KEY);
++      return null;
++    }
++    return session;
+   } catch {
+     return null;
+   }
+-- 
+2.39.5
+
