@@ -1,0 +1,1193 @@
+From bfed097ddcdf217d1fd7a42bff4bb4367e3fbdc4 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.ai>
+Date: Mon, 14 Dec 2026 20:47:48 +0000
+Subject: [PATCH] fix(app): commit api/story-meta.js - Vercel serves functions
+ from the tracked api/ directory
+
+---
+ api/story-meta.js | 1173 +++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 1173 insertions(+)
+ create mode 100644 api/story-meta.js
+
+diff --git a/api/story-meta.js b/api/story-meta.js
+new file mode 100644
+index 0000000..3ad57b6
+--- /dev/null
++++ b/api/story-meta.js
+@@ -0,0 +1,1173 @@
++// dist/index.html
++var dist_default = `<!doctype html>
++<html lang="en-ZA">
++  <head>
++    <meta charset="UTF-8" />
++    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
++    <title>180news \u2014 Live South African news headlines</title>
++    <meta name="description" content="180news brings live headlines from South African and international newsrooms onto one front page: South Africa, politics, business, sport, world, Africa, tech and more." />
++    <meta name="theme-color" content="#02034f" />
++    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
++    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
++    <link rel="manifest" href="/manifest.webmanifest" />
++    <meta name="apple-mobile-web-app-capable" content="yes" />
++    <meta name="mobile-web-app-capable" content="yes" />
++    <meta name="apple-mobile-web-app-title" content="180news" />
++    <meta property="og:site_name" content="180news" />
++    <meta property="og:title" content="180news \u2014 Live South African news headlines" />
++    <meta property="og:description" content="Live headlines from South African and international newsrooms, on one front page." />
++    <meta property="og:type" content="website" />
++    <meta property="og:url" content="https://www.180news.co.za/" />
++    <meta property="og:image" content="https://www.180news.co.za/og.png" />
++    <meta name="twitter:card" content="summary_large_image" />
++    <meta name="twitter:title" content="180news \u2014 Live South African news headlines" />
++    <meta name="twitter:description" content="Live headlines from South African and international newsrooms, on one front page." />
++    <meta name="twitter:image" content="https://www.180news.co.za/og.png" />
++    <link rel="preconnect" href="https://fonts.googleapis.com" />
++    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
++    <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
++    <script data-arena-recording="true">(function(){
++"use strict";
++var SK="__arena_rec",RRWEB_CDN="https://cdn.jsdelivr.net/npm/rrweb@2.0.0-alpha.4/dist/rrweb.min.js";
++var MAX_RECORDING_MS=600000,MAX_RRWEB_EVENTS=30000,MAX_INTERACTIONS=5000,MAX_CURSOR_POINTS=10000,recStopped=false;
++var stored=null;try{var raw=sessionStorage.getItem(SK);if(raw)stored=JSON.parse(raw);}catch(ex){}
++var meta=stored?stored.m||null:null,rrwebEvents=stored?stored.r||[]:[],rrwebStarted=false,startTime=stored?stored.st||Date.now():Date.now();
++var interactions=stored?stored.i||[]:[],cursorPath=stored?stored.c||[]:[],lastCursorSample=0,lastScrollSample=0;
++var pageHeight=document.documentElement.scrollHeight;
++var viewport={width:window.innerWidth,height:window.innerHeight};
++function isCapped(){if(recStopped)return true;if(Date.now()-startTime>=MAX_RECORDING_MS){recStopped=true;return true;}return false;}
++function persist(){try{var d=JSON.stringify({r:rrwebEvents,i:interactions,c:cursorPath,m:meta,st:startTime});sessionStorage.setItem(SK,d);}catch(ex){rrwebEvents=rrwebEvents.slice(Math.floor(rrwebEvents.length/2));try{sessionStorage.setItem(SK,JSON.stringify({r:rrwebEvents,i:interactions,c:cursorPath,m:meta,st:startTime}));}catch(ex2){}}}
++setInterval(persist,5000);
++window.addEventListener("resize",function(){viewport={width:window.innerWidth,height:window.innerHeight};pageHeight=document.documentElement.scrollHeight;});
++document.addEventListener("click",function(e){if(isCapped()||interactions.length>=MAX_INTERACTIONS)return;var el=e.target;var tag=el.tagName?el.tagName.toLowerCase():"";var text=(el.textContent||"").trim().substring(0,80);var classes=el.className&&typeof el.className==="string"?el.className.substring(0,120):"";interactions.push({type:"click",t:Date.now()-startTime,x:Math.round(e.clientX),y:Math.round(e.clientY),element:{tag:tag,text:text,classes:classes}});},true);
++window.addEventListener("scroll",function(){if(isCapped()||interactions.length>=MAX_INTERACTIONS)return;var now=Date.now();if(now-lastScrollSample<200)return;lastScrollSample=now;var scrollY=Math.round(window.scrollY||window.pageYOffset||0);var depthPct=pageHeight>viewport.height?Math.min(100,Math.round(((scrollY+viewport.height)/pageHeight)*100)):100;interactions.push({type:"scroll",t:now-startTime,y:scrollY,depth_pct:depthPct});},{passive:true});
++document.addEventListener("mousemove",function(e){if(isCapped()||cursorPath.length>=MAX_CURSOR_POINTS)return;var now=Date.now();if(now-lastCursorSample<250)return;lastCursorSample=now;cursorPath.push([Math.round(e.clientX),Math.round(e.clientY),now-startTime]);},{passive:true});
++document.addEventListener("keydown",function(e){if(isCapped()||interactions.length>=MAX_INTERACTIONS)return;if(e.target&&(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA"))return;interactions.push({type:"keydown",t:Date.now()-startTime,key:e.key});},true);
++function buildAnalytics(){if(!meta)return null;var ph=document.documentElement.scrollHeight;var maxScroll=0,clickElements={},firstClick=null,firstScroll=null,totalDistance=0;for(var i=0;i<interactions.length;i++){var ev=interactions[i];if(ev.type==="scroll"){if(ev.depth_pct>maxScroll)maxScroll=ev.depth_pct;if(!firstScroll)firstScroll=ev.t;}if(ev.type==="click"){if(!firstClick)firstClick=ev.t;var key=ev.element.tag+":"+ev.element.text.substring(0,30);clickElements[key]=true;}}for(var j=1;j<cursorPath.length;j++){var dx=cursorPath[j][0]-cursorPath[j-1][0];var dy=cursorPath[j][1]-cursorPath[j-1][1];totalDistance+=Math.sqrt(dx*dx+dy*dy);}var duration=Date.now()-startTime;var clickHeatmap=[];for(var k=0;k<interactions.length;k++){if(interactions[k].type==="click")clickHeatmap.push([interactions[k].x,interactions[k].y]);}return{generation_id:meta.generationId,tournament_id:meta.tournamentId,started_at:new Date(startTime).toISOString(),ended_at:new Date().toISOString(),duration_ms:duration,viewport:viewport,page_height:ph,interactions:interactions,cursor_path:cursorPath,click_heatmap:clickHeatmap,summary:{total_clicks:clickHeatmap.length,total_scrolls:interactions.filter(function(e){return e.type==="scroll";}).length,max_scroll_depth_pct:maxScroll,unique_elements_clicked:Object.keys(clickElements).length,time_to_first_click_ms:firstClick,time_to_first_scroll_ms:firstScroll,cursor_distance_px:Math.round(totalDistance),active_time_ms:duration}};}
++function loadRrweb(){if(rrwebStarted)return;rrwebStarted=true;var s=document.createElement("script");s.src=RRWEB_CDN;s.onload=function(){var rec=(window.rrweb&&window.rrweb.record)||window.rrwebRecord;if(!rec)return;rec({emit:function(event){if(rrwebEvents.length>=MAX_RRWEB_EVENTS||isCapped())return;rrwebEvents.push(event);}});};s.onerror=function(){};document.head.appendChild(s);}
++window.addEventListener("message",function(e){if(!e.data||typeof e.data.type!=="string")return;if(e.data.type==="arena:init"){if(!meta)startTime=Date.now();meta={generationId:e.data.generationId||e.data.modelId,tournamentId:e.data.tournamentId};persist();loadRrweb();if(e.source)e.source.postMessage({type:"arena:init-ack",generationId:meta.generationId},"*");}if(e.data.type==="arena:flush"){var resp={type:"arena:recording-data",generationId:meta?meta.generationId:null,rrwebEvents:rrwebEvents,analytics:buildAnalytics()};try{sessionStorage.removeItem(SK);}catch(ex){}if(e.source)e.source.postMessage(resp,"*");}});
++loadRrweb();
++})();</script>
++  <script data-arena-views="true">(function(){var isTop=false;try{isTop=window.self===window.top;}catch(e){}if(!isTop)return;window.__ARENA_META={generationId:"claude-fable-5-2",tournamentId:"012e33dd-d36f-477f-b768-437a9238c15a"};var payload={tournamentId:"012e33dd-d36f-477f-b768-437a9238c15a",modelId:"claude-fable-5-2"};try{var r=document.referrer;if(r){var u=new URL(r);payload.referrerDomain=u.hostname;}}catch(e){}try{var vid=null;try{vid=localStorage.getItem('arena_vid');}catch(e){}if(!vid){vid=typeof crypto!=="undefined"&&crypto.randomUUID?crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2)).slice(0,32);try{localStorage.setItem('arena_vid',vid);}catch(e){}}if(vid)payload.viewerId=vid;}catch(e){}try{fetch("https://www.designarena.ai/api/agon/page-views",{"method":"POST","headers":{"Content-Type":"application/json"},"body":JSON.stringify(payload),"keepalive":true});}catch(e){}})();</script>
++  <script type="module" crossorigin src="/assets/index-ClQEgauw.js"></script>
++  <link rel="stylesheet" crossorigin href="/assets/index-EXYUuwTx.css">
++</head>
++  <body>
++    <div id="root"></div>
++      <script data-element-picker>/**
++ * Agon Element Picker \u2014 injected into the preview iframe.
++ *
++ * Two modes, both driven by postMessage from the parent:
++ *
++ * Inspect mode (click-to-select for AI chat prefill):
++ *   Parent -> iframe:  { type: 'inspect:mode', enabled: true/false }
++ *   iframe -> Parent:  { type: 'element:selected', file, line, column, tag, text, classes, id }
++ *
++ * Edit mode (WYSIWYG text editing):
++ *   Parent -> iframe:  { type: 'arena:edit-mode', enabled: true/false }
++ *   Parent -> iframe:  { type: 'arena:set-text', domPath, text }   // undo/redo
++ *   iframe -> Parent:  { type: 'arena:text-edit', source: {file,line,col}|null,
++ *                        tag, oldText, newText, domPath, ts }
++ *
++ * Capability handshake (parent shows edit UI only when the build is tagged):
++ *   Parent -> iframe:  { type: 'arena:init', ... }   (already sent for recording)
++ *   iframe -> Parent:  { type: 'arena:edit-capability', textEdit: true, tagged: bool }
++ *
++ * Source locations come from data-source-loc="file:line:col" attributes added
++ * by the vite source-tags plugin (data-agon-source is read as a legacy fallback).
++ */
++(function () {
++  'use strict';
++
++  // Capability markers \u2014 bumped whenever the picker gains behavior that older
++  // baked-in copies lack, so visual_picker_inject._refresh_stale_picker knows
++  // to re-inline this version.
++  //   arena:link-edit     \u2014 editing link / <a> text
++  //   arena:textnode-edit \u2014 editing a single text node inside a mixed-content
++  //                         element (e.g. <h1>Text<span>..</span></h1>)
++  //   arena:header-edit   \u2014 edit \`user-select:none\` headers/nav; box-only
++  //                         highlight (no source/tag label)
++  //   arena:multirun-edit \u2014 patch the exact text run of a multi-run element
++  //                         (e.g. lines split by <br/>), via runIndex
++  // marker: arena:link-edit arena:textnode-edit arena:header-edit arena:multirun-edit
++
++  var SOURCE_ATTR = 'data-source-loc';
++  var LEGACY_SOURCE_ATTR = 'data-agon-source';
++
++  var inspectEnabled = false;
++  var editEnabled = false;
++  var overlay = null;
++  var label = null;
++  var currentTarget = null;
++  var activeEdit = null; // { element, oldText }
++
++  function getSourceAttr(el) {
++    return el.getAttribute(SOURCE_ATTR) || el.getAttribute(LEGACY_SOURCE_ATTR);
++  }
++
++  function createOverlay() {
++    if (overlay) return;
++
++    overlay = document.createElement('div');
++    overlay.id = '__picker-overlay';
++    overlay.style.cssText = [
++      'position: fixed',
++      'pointer-events: none',
++      'z-index: 2147483647',
++      'border: 2px solid #3b82f6',
++      'background: rgba(59, 130, 246, 0.08)',
++      'transition: all 0.05s ease-out',
++      'display: none',
++      'box-sizing: border-box',
++    ].join(';');
++
++    label = document.createElement('div');
++    label.id = '__picker-label';
++    label.style.cssText = [
++      'position: fixed',
++      'pointer-events: none',
++      'z-index: 2147483647',
++      'background: #1e40af',
++      'color: #fff',
++      'font: 11px/1.4 monospace',
++      'padding: 2px 6px',
++      'border-radius: 3px',
++      'white-space: nowrap',
++      'display: none',
++      'max-width: 400px',
++      'overflow: hidden',
++      'text-overflow: ellipsis',
++    ].join(';');
++
++    document.body.appendChild(overlay);
++    document.body.appendChild(label);
++  }
++
++  function removeOverlay() {
++    if (overlay) { overlay.remove(); overlay = null; }
++    if (label) { label.remove(); label = null; }
++  }
++
++  function isPickerNode(el) {
++    return el === overlay || el === label ||
++      el.id === '__picker-overlay' || el.id === '__picker-label';
++  }
++
++  function findSourceAttr(el) {
++    while (el && el !== document.body && el !== document.documentElement) {
++      var src = getSourceAttr(el);
++      if (src) return { element: el, source: src };
++      el = el.parentElement;
++    }
++    return null;
++  }
++
++  function parseSource(sourceStr) {
++    // Format: "relative/path.tsx:line:col"
++    var parts = sourceStr.split(':');
++    if (parts.length < 3) return { file: sourceStr, line: 0, column: 0 };
++    var col = parseInt(parts.pop(), 10);
++    var line = parseInt(parts.pop(), 10);
++    var file = parts.join(':'); // rejoin in case path has colons (unlikely but safe)
++    return { file: file, line: line, column: col };
++  }
++
++  // Stable-enough CSS path so the parent can address this element for undo.
++  function domPath(el) {
++    var segs = [];
++    while (el && el !== document.body && el.parentElement) {
++      var i = 1;
++      var sib = el;
++      while ((sib = sib.previousElementSibling)) i++;
++      segs.unshift(el.tagName.toLowerCase() + ':nth-child(' + i + ')');
++      el = el.parentElement;
++    }
++    return 'body > ' + segs.join(' > ');
++  }
++
++  // An element is whole-text-editable when it owns at least one non-whitespace
++  // text node and no element children \u2014 editing such an element via
++  // contenteditable is safe. Mixed-content elements are handled per-text-node
++  // (see resolveEditable / beginEditTextNode) instead.
++  function isTextEditable(el) {
++    if (!el || el.children.length > 0) return false;
++    for (var i = 0; i < el.childNodes.length; i++) {
++      var n = el.childNodes[i];
++      if (n.nodeType === Node.TEXT_NODE && n.textContent.trim()) return true;
++    }
++    return false;
++  }
++
++  // The text node directly under a viewport point, if it holds real text.
++  function textNodeAtPoint(x, y) {
++    var node = null;
++    if (document.caretPositionFromPoint) {
++      var cp = document.caretPositionFromPoint(x, y);
++      node = cp && cp.offsetNode;
++    } else if (document.caretRangeFromPoint) {
++      var r = document.caretRangeFromPoint(x, y);
++      node = r && r.startContainer;
++    }
++    if (node && node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
++      return node;
++    }
++    return null;
++  }
++
++  // First direct non-whitespace text child of an element, if any.
++  function firstDirectTextNode(el) {
++    if (!el) return null;
++    for (var i = 0; i < el.childNodes.length; i++) {
++      var n = el.childNodes[i];
++      if (n.nodeType === Node.TEXT_NODE && n.textContent.trim()) return n;
++    }
++    return null;
++  }
++
++  // Resolve what a hover/click at (x, y) should edit:
++  //   { kind: 'text', textNode, element }  \u2014 one text run inside a mixed element
++  //   { kind: 'element', element }         \u2014 a whole pure-text element
++  //   null                                 \u2014 nothing editable here
++  function resolveEditable(target, x, y) {
++    var tn = textNodeAtPoint(x, y);
++    if (tn) {
++      var p = tn.parentElement;
++      // Only split out an individual text node when the element also has
++      // element children (mixed content); pure-text elements use the cleaner
++      // whole-element path below.
++      if (p && !isPickerNode(p) && p.children.length > 0) {
++        return { kind: 'text', textNode: tn, element: p };
++      }
++    }
++    if (isTextEditable(target)) return { kind: 'element', element: target };
++    // Fallback for mixed-content elements whose caret can't be hit-tested
++    // (e.g. \`user-select: none\` headers/nav): edit the first direct text run.
++    if (target && !isPickerNode(target) && target.children.length > 0) {
++      var direct = firstDirectTextNode(target);
++      if (direct) return { kind: 'text', textNode: direct, element: target };
++    }
++    return null;
++  }
++
++  // Viewport rect of a text node's contents (falls back to its parent).
++  function rectOfTextNode(tn) {
++    try {
++      var r = document.createRange();
++      r.selectNodeContents(tn);
++      var rect = r.getBoundingClientRect();
++      if (rect && (rect.width || rect.height)) return rect;
++    } catch (e) { /* fall through */ }
++    return tn.parentElement ? tn.parentElement.getBoundingClientRect() : null;
++  }
++
++  function applyHighlight(rect, editable, labelEl, showLabel) {
++    if (!overlay || !rect) return;
++    overlay.style.top = rect.top + 'px';
++    overlay.style.left = rect.left + 'px';
++    overlay.style.width = rect.width + 'px';
++    overlay.style.height = rect.height + 'px';
++    overlay.style.borderColor = editable ? '#10b981' : '#3b82f6';
++    overlay.style.background = editable
++      ? 'rgba(16, 185, 129, 0.08)' : 'rgba(59, 130, 246, 0.08)';
++    overlay.style.display = 'block';
++
++    // Edit mode shows just the highlight box \u2014 no source/tag label.
++    if (!showLabel || !label) {
++      if (label) label.style.display = 'none';
++      return;
++    }
++
++    var tag = labelEl ? labelEl.tagName.toLowerCase() : 'text';
++    var src = labelEl ? getSourceAttr(labelEl) : null;
++    var labelText = '<' + tag + '>';
++    if (src) {
++      var parsed = parseSource(src);
++      labelText += '  ' + parsed.file + ':' + parsed.line;
++    }
++    if (editable) labelText += '  \u270E';
++    label.textContent = labelText;
++    label.style.background = editable ? '#065f46' : '#1e40af';
++
++    // Position label above the highlight, or below if too close to top
++    var labelTop = rect.top - 22;
++    if (labelTop < 4) labelTop = rect.bottom + 4;
++    label.style.top = labelTop + 'px';
++    label.style.left = Math.max(4, rect.left) + 'px';
++    label.style.display = 'block';
++  }
++
++  function highlightElement(el, editable, showLabel) {
++    if (!el) return;
++    applyHighlight(el.getBoundingClientRect(), editable, el, showLabel);
++  }
++
++  function hideOverlay() {
++    if (overlay) overlay.style.display = 'none';
++    if (label) label.style.display = 'none';
++    currentTarget = null;
++  }
++
++  function postToParent(msg) {
++    if (window.parent && window.parent !== window) {
++      window.parent.postMessage(msg, '*');
++    }
++  }
++
++  // ---------------------------------------------------------------- inspect
++
++  function onMouseOver(e) {
++    if (!inspectEnabled && !editEnabled) return;
++    var target = e.target;
++    if (isPickerNode(target)) return;
++    if (activeEdit && target === activeEdit.element) { hideOverlay(); return; }
++
++    if (editEnabled) {
++      // Edit mode: highlight box only, no source/tag label (showLabel=false).
++      var res = resolveEditable(target, e.clientX, e.clientY);
++      if (res) {
++        currentTarget = res.element;
++        if (res.kind === 'text') {
++          applyHighlight(rectOfTextNode(res.textNode), true, res.element, false);
++        } else {
++          highlightElement(res.element, true, false);
++        }
++      } else {
++        currentTarget = target;
++        highlightElement(target, false, false);
++      }
++      return;
++    }
++
++    var found = findSourceAttr(target);
++    if (found) {
++      currentTarget = found.element;
++      highlightElement(found.element, false, true);
++    } else {
++      currentTarget = target;
++      highlightElement(target, false, true);
++    }
++  }
++
++  function onMouseOut(e) {
++    if (!inspectEnabled && !editEnabled) return;
++    var related = e.relatedTarget;
++    if (related === overlay || related === label) return;
++    if (!e.relatedTarget || e.relatedTarget === document) {
++      hideOverlay();
++    }
++  }
++
++  function onInspectClick(e) {
++    if (!inspectEnabled) return;
++
++    e.preventDefault();
++    e.stopPropagation();
++    e.stopImmediatePropagation();
++
++    var target = e.target;
++    if (isPickerNode(target)) return;
++
++    var found = findSourceAttr(target);
++    var element = found ? found.element : target;
++    var sourceStr = found ? found.source : null;
++
++    var info = {
++      type: 'element:selected',
++      tag: element.tagName.toLowerCase(),
++      text: (element.textContent || '').trim().substring(0, 200),
++      classes: element.className && typeof element.className === 'string'
++        ? element.className.substring(0, 300) : '',
++      id: element.id || '',
++      file: null,
++      line: null,
++      column: null,
++    };
++
++    if (sourceStr) {
++      var parsed = parseSource(sourceStr);
++      info.file = parsed.file;
++      info.line = parsed.line;
++      info.column = parsed.column;
++    }
++
++    postToParent(info);
++    console.log('[element-picker] Selected:', info);
++  }
++
++  function enableInspect() {
++    if (inspectEnabled) return;
++    if (editEnabled) disableEdit();
++    inspectEnabled = true;
++    createOverlay();
++    document.addEventListener('mouseover', onMouseOver, true);
++    document.addEventListener('mouseout', onMouseOut, true);
++    document.addEventListener('click', onInspectClick, true);
++    document.body.style.cursor = 'crosshair';
++    console.log('[element-picker] Inspect mode ON');
++  }
++
++  function disableInspect() {
++    if (!inspectEnabled) return;
++    inspectEnabled = false;
++    document.removeEventListener('mouseover', onMouseOver, true);
++    document.removeEventListener('mouseout', onMouseOut, true);
++    document.removeEventListener('click', onInspectClick, true);
++    hideOverlay();
++    removeOverlay();
++    document.body.style.cursor = '';
++    console.log('[element-picker] Inspect mode OFF');
++  }
++
++  // ------------------------------------------------------------------- edit
++
++  function commitEdit() {
++    if (!activeEdit) return;
++    // For text-node edits the contenteditable target is a temporary wrapper
++    // span, but the source location + tag belong to the element that owns the
++    // text (sourceEl). childIndex addresses the specific text run for undo.
++    var editEl = activeEdit.element;
++    var srcEl = activeEdit.kind === 'text' ? activeEdit.sourceEl : editEl;
++    var childIndex = activeEdit.kind === 'text' ? activeEdit.childIndex : null;
++    var runIndex = activeEdit.kind === 'text' ? activeEdit.textRunIndex : null;
++    var oldText = activeEdit.oldText;
++    var newText = editEl.textContent;
++    endEdit();
++
++    if (newText === oldText) return;
++
++    var sourceStr = getSourceAttr(srcEl);
++    postToParent({
++      type: 'arena:text-edit',
++      source: sourceStr ? parseSource(sourceStr) : null,
++      tag: srcEl.tagName.toLowerCase(),
++      oldText: oldText,
++      newText: newText,
++      domPath: domPath(srcEl),
++      childIndex: childIndex,
++      runIndex: runIndex,
++      ts: Date.now(),
++    });
++  }
++
++  function cancelEdit() {
++    if (!activeEdit) return;
++    activeEdit.element.textContent = activeEdit.oldText;
++    endEdit();
++  }
++
++  function endEdit() {
++    if (!activeEdit) return;
++    var el = activeEdit.element;
++    el.removeAttribute('contenteditable');
++    el.style.outline = activeEdit.prevOutline;
++    el.style.removeProperty('user-select');
++    el.style.removeProperty('-webkit-user-select');
++    el.removeEventListener('blur', onEditBlur);
++    el.removeEventListener('keydown', onEditKeydown);
++    // Text-node edits: unwrap the temporary span back into a plain text node so
++    // the DOM structure matches the (now-edited) source.
++    if (activeEdit.kind === 'text' && el.parentNode) {
++      el.parentNode.replaceChild(document.createTextNode(el.textContent), el);
++    }
++    // Restore the href we stashed while editing a link (see beginEdit).
++    if (activeEdit.anchor && activeEdit.prevHref != null) {
++      activeEdit.anchor.setAttribute('href', activeEdit.prevHref);
++    }
++    activeEdit = null;
++  }
++
++  function onEditBlur() {
++    commitEdit();
++  }
++
++  function onEditKeydown(e) {
++    e.stopPropagation();
++    if (e.key === 'Enter' && !e.shiftKey) {
++      e.preventDefault();
++      commitEdit();
++    } else if (e.key === 'Escape') {
++      e.preventDefault();
++      cancelEdit();
++    }
++  }
++
++  // Nearest enclosing link whose href should be neutralized while editing, so a
++  // click (caret placement) or Enter (commit) doesn't navigate away. Restored
++  // in endEdit; JS-driven router navigation is suppressed in onEditClick.
++  function stashAnchorHref(el) {
++    var anchor = el.tagName === 'A' ? el : (el.closest ? el.closest('a') : null);
++    var prevHref = anchor && anchor.hasAttribute('href') ? anchor.getAttribute('href') : null;
++    if (anchor && prevHref != null) anchor.removeAttribute('href');
++    return { anchor: prevHref != null ? anchor : null, prevHref: prevHref };
++  }
++
++  // Turn \`el\` into a focused, select-all contenteditable region.
++  function activateEditable(el) {
++    try {
++      el.setAttribute('contenteditable', 'plaintext-only');
++      if (!el.isContentEditable) el.setAttribute('contenteditable', 'true');
++    } catch (err) {
++      el.setAttribute('contenteditable', 'true');
++    }
++    el.style.outline = '2px solid #10b981';
++    // Headers/nav are frequently \`user-select: none\`, which also blocks
++    // contenteditable editing; force it on (important beats class styles) for
++    // the duration of the edit. Cleared in endEdit (element) / discarded with
++    // the wrapper (text).
++    el.style.setProperty('user-select', 'text', 'important');
++    el.style.setProperty('-webkit-user-select', 'text', 'important');
++    el.addEventListener('blur', onEditBlur);
++    el.addEventListener('keydown', onEditKeydown);
++    el.focus();
++
++    // Select all text so a replacement starts with a clean slate
++    try {
++      var range = document.createRange();
++      range.selectNodeContents(el);
++      var sel = window.getSelection();
++      sel.removeAllRanges();
++      sel.addRange(range);
++    } catch (err) { /* selection is best-effort */ }
++
++    hideOverlay();
++  }
++
++  // Edit a whole pure-text element in place.
++  function beginEdit(el) {
++    if (activeEdit) commitEdit();
++    var href = stashAnchorHref(el);
++    activeEdit = {
++      kind: 'element',
++      element: el,
++      oldText: el.textContent,
++      prevOutline: el.style.outline,
++      anchor: href.anchor,
++      prevHref: href.prevHref,
++    };
++    activateEditable(el);
++  }
++
++  // Edit a single text run inside a mixed-content element (e.g. the leading
++  // text of <h1>Text<span>..</span></h1>). The run is wrapped in a temporary
++  // span so only it becomes editable; the wrapper is removed in endEdit, and
++  // the edit is reported against the owning element's source location.
++  function beginEditTextNode(textNode, sourceEl) {
++    if (activeEdit) commitEdit();
++
++    var parent = textNode.parentElement;
++    var childIndex = Array.prototype.indexOf.call(parent.childNodes, textNode);
++    // Index of this text node among the parent's non-whitespace direct text
++    // runs \u2014 lets the server patch the exact run of a multi-run element
++    // (e.g. <h1>A<br/>B<br/>C</h1>), not just the first.
++    var textRunIndex = 0;
++    for (var k = 0; k < parent.childNodes.length; k++) {
++      var cn = parent.childNodes[k];
++      if (cn === textNode) break;
++      if (cn.nodeType === Node.TEXT_NODE && cn.textContent.trim()) textRunIndex++;
++    }
++    var oldText = textNode.textContent;
++    var href = stashAnchorHref(parent);
++
++    var wrap = document.createElement('span');
++    wrap.setAttribute('data-agon-edit-wrap', '');
++    parent.replaceChild(wrap, textNode);
++    wrap.appendChild(textNode);
++
++    activeEdit = {
++      kind: 'text',
++      element: wrap,
++      sourceEl: sourceEl || parent,
++      childIndex: childIndex,
++      textRunIndex: textRunIndex,
++      oldText: oldText,
++      prevOutline: wrap.style.outline,
++      anchor: href.anchor,
++      prevHref: href.prevHref,
++    };
++    activateEditable(wrap);
++  }
++
++  function onEditClick(e) {
++    if (!editEnabled) return;
++
++    var target = e.target;
++    if (isPickerNode(target)) return;
++
++    // Clicks inside the element being edited behave normally (caret moves).
++    // When editing link text, still swallow the event so the app's own click
++    // handlers (e.g. router <Link> navigation) don't fire \u2014 caret placement is
++    // the browser default action and survives stopImmediatePropagation.
++    if (activeEdit && (target === activeEdit.element || activeEdit.element.contains(target))) {
++      if (activeEdit.anchor) {
++        e.stopPropagation();
++        e.stopImmediatePropagation();
++      }
++      return;
++    }
++
++    e.preventDefault();
++    e.stopPropagation();
++    e.stopImmediatePropagation();
++
++    if (activeEdit) commitEdit();
++    var res = resolveEditable(target, e.clientX, e.clientY);
++    if (res && res.kind === 'text') {
++      beginEditTextNode(res.textNode, res.element);
++    } else if (res && res.kind === 'element') {
++      beginEdit(res.element);
++    }
++  }
++
++  function enableEdit() {
++    if (editEnabled) return;
++    if (inspectEnabled) disableInspect();
++    editEnabled = true;
++    createOverlay();
++    document.addEventListener('mouseover', onMouseOver, true);
++    document.addEventListener('mouseout', onMouseOut, true);
++    document.addEventListener('click', onEditClick, true);
++    document.body.style.cursor = 'text';
++    console.log('[element-picker] Edit mode ON');
++  }
++
++  function disableEdit() {
++    if (!editEnabled) return;
++    if (activeEdit) commitEdit();
++    editEnabled = false;
++    document.removeEventListener('mouseover', onMouseOver, true);
++    document.removeEventListener('mouseout', onMouseOut, true);
++    document.removeEventListener('click', onEditClick, true);
++    hideOverlay();
++    removeOverlay();
++    document.body.style.cursor = '';
++    console.log('[element-picker] Edit mode OFF');
++  }
++
++  // Parent-driven text set, used for undo/redo of committed edits. When
++  // childIndex is provided the edit targeted a single text run of a
++  // mixed-content element, so only that child node is restored (setting the
++  // element's textContent would clobber its sibling elements).
++  function setText(path, text, childIndex) {
++    var el = null;
++    try { el = document.querySelector(path); } catch (err) { /* bad selector */ }
++    if (!el) {
++      console.warn('[element-picker] arena:set-text target not found:', path);
++      return;
++    }
++    if (activeEdit && activeEdit.element === el) cancelEdit();
++    if (childIndex != null && el.childNodes[childIndex]) {
++      el.childNodes[childIndex].textContent = text;
++    } else {
++      el.textContent = text;
++    }
++  }
++
++  function reportCapability() {
++    var tagged = !!document.querySelector(
++      '[' + SOURCE_ATTR + '], [' + LEGACY_SOURCE_ATTR + ']'
++    );
++    postToParent({ type: 'arena:edit-capability', textEdit: true, tagged: tagged });
++  }
++
++  // ---------------------------------------------------------------- wiring
++
++  window.addEventListener('message', function (e) {
++    if (!e.data || typeof e.data.type !== 'string') return;
++
++    switch (e.data.type) {
++      case 'inspect:mode':
++        if (e.data.enabled) enableInspect();
++        else disableInspect();
++        break;
++      case 'arena:edit-mode':
++        if (e.data.enabled) enableEdit();
++        else disableEdit();
++        break;
++      case 'arena:set-text':
++        setText(e.data.domPath, e.data.text, e.data.childIndex);
++        break;
++      case 'arena:init':
++        reportCapability();
++        break;
++    }
++  });
++
++  // Also support toggling via keyboard for standalone testing:
++  //   Alt+Shift+I \u2014 inspect mode, Alt+Shift+E \u2014 edit mode
++  document.addEventListener('keydown', function (e) {
++    if (e.altKey && e.shiftKey && e.key === 'I') {
++      inspectEnabled ? disableInspect() : enableInspect();
++    } else if (e.altKey && e.shiftKey && e.key === 'E') {
++      editEnabled ? disableEdit() : enableEdit();
++    }
++  });
++
++  if (document.readyState === 'loading') {
++    document.addEventListener('DOMContentLoaded', reportCapability);
++  } else {
++    reportCapability();
++  }
++
++  console.log('[element-picker] Loaded. inspect:mode / arena:edit-mode (or Alt+Shift+I / Alt+Shift+E).');
++})();
++</script>
++  </body>
++</html>
++`;
++
++// src/lib/feed/sources.ts
++var SECTIONS = [
++  { id: "elections", label: "Elections" },
++  { id: "south-africa", label: "South Africa" },
++  { id: "politics", label: "Politics" },
++  { id: "business", label: "Business" },
++  { id: "sport", label: "Sport" },
++  { id: "world", label: "World" },
++  { id: "africa", label: "Africa" },
++  { id: "tech", label: "Tech" },
++  { id: "life", label: "Life" },
++  { id: "opinion", label: "Opinions" },
++  // Listings, not news: posted by the team or drawn from the sources in LISTING_SOURCES.
++  { id: "vacancies", label: "Vacancies" },
++  { id: "gigs", label: "Gig guide" }
++];
++var isListingSection = (id) => id === "vacancies" || id === "gigs";
++var SECTION_BY_ID = Object.fromEntries(
++  SECTIONS.map((s) => [s.id, s])
++);
++var DM_DATE_FIX = -2 * 60 * 60 * 1e3;
++var dm = { sourceId: "dm", dateFixMs: DM_DATE_FIX };
++var iol = { sourceId: "iol", ttlSeconds: 300 };
++var sabc = { sourceId: "sabc", noImages: true };
++var FEEDS = [
++  // Elections
++  { id: "citizen-elections", sourceId: "citizen", section: "elections", url: "https://www.citizen.co.za/news/south-africa/elections/feed/" },
++  { id: "sabc-elections", ...sabc, section: "elections", url: "https://www.sabcnews.com/sabcnews/tag/elections/feed/" },
++  // South Africa
++  { id: "iol-sa", ...iol, section: "south-africa", url: "https://iol.co.za/rss/iol/news/south-africa/" },
++  { id: "dm-main", ...dm, section: "south-africa", url: "https://www.dailymaverick.co.za/dmrss/" },
++  { id: "citizen-sa", sourceId: "citizen", section: "south-africa", url: "https://www.citizen.co.za/news/south-africa/feed/" },
++  { id: "sabc-sa", ...sabc, section: "south-africa", url: "https://www.sabcnews.com/sabcnews/category/south-africa/feed/" },
++  { id: "groundup", sourceId: "groundup", section: "south-africa", url: "https://groundup.org.za/sitenews/rss/" },
++  // The government news agency. Its one feed carries all of its reports, and they are filed under South Africa.
++  { id: "sanews", sourceId: "sanews", section: "south-africa", noAuthors: true, ttlSeconds: 300, url: "https://www.sanews.gov.za/rss.xml" },
++  // Politics
++  { id: "dm-politics", ...dm, section: "politics", url: "https://www.dailymaverick.co.za/dmrss/?section=politics" },
++  { id: "citizen-politics", sourceId: "citizen", section: "politics", url: "https://www.citizen.co.za/news/south-africa/politics/feed/" },
++  { id: "sabc-politics", ...sabc, section: "politics", url: "https://www.sabcnews.com/sabcnews/category/politics/feed/" },
++  // Business
++  { id: "iol-business", ...iol, section: "business", url: "https://iol.co.za/rss/iol/business/" },
++  { id: "moneyweb", sourceId: "moneyweb", section: "business", url: "https://www.moneyweb.co.za/feed/" },
++  { id: "dm-business", ...dm, section: "business", url: "https://www.dailymaverick.co.za/dmrss/?section=business-maverick" },
++  { id: "citizen-business", sourceId: "citizen", section: "business", url: "https://www.citizen.co.za/business/feed/" },
++  // Sport
++  { id: "iol-sport", ...iol, section: "sport", url: "https://iol.co.za/rss/iol/sport/" },
++  { id: "citizen-sport", sourceId: "citizen", section: "sport", url: "https://www.citizen.co.za/sport/feed/" },
++  { id: "dm-sport", ...dm, section: "sport", url: "https://www.dailymaverick.co.za/dmrss/?section=sport" },
++  { id: "sarugby", sourceId: "sarugby", section: "sport", url: "https://www.sarugbymag.co.za/feed/" },
++  // World
++  { id: "bbc-world", sourceId: "bbc", section: "world", url: "https://feeds.bbci.co.uk/news/world/rss.xml" },
++  { id: "dm-world", ...dm, section: "world", url: "https://www.dailymaverick.co.za/dmrss/?section=world" },
++  { id: "aljazeera", sourceId: "aljazeera", section: "world", url: "https://www.aljazeera.com/xml/rss/all.xml" },
++  // Africa
++  { id: "bbc-africa", sourceId: "bbc", section: "africa", url: "https://feeds.bbci.co.uk/news/world/africa/rss.xml" },
++  { id: "africanews", sourceId: "africanews", section: "africa", url: "https://www.africanews.com/feed/rss" },
++  // Tech
++  { id: "techcentral", sourceId: "techcentral", section: "tech", ttlSeconds: 300, url: "https://techcentral.co.za/feed/" },
++  { id: "itweb", sourceId: "itweb", section: "tech", ttlSeconds: 300, url: "https://www.itweb.co.za/rss" },
++  // Life
++  { id: "iol-lifestyle", ...iol, section: "life", ttlSeconds: 600, url: "https://iol.co.za/rss/iol/lifestyle/" },
++  { id: "iol-entertainment", ...iol, section: "life", ttlSeconds: 600, url: "https://iol.co.za/rss/iol/entertainment/" },
++  { id: "dm-life", ...dm, section: "life", ttlSeconds: 600, url: "https://www.dailymaverick.co.za/dmrss/?section=maverick-life" },
++  { id: "citizen-lifestyle", sourceId: "citizen", section: "life", ttlSeconds: 600, url: "https://www.citizen.co.za/lifestyle/feed/" },
++  // Opinions
++  { id: "dm-opinion", ...dm, section: "opinion", ttlSeconds: 900, url: "https://www.dailymaverick.co.za/dmrss/?section=opinionistas" },
++  { id: "citizen-opinion", sourceId: "citizen", section: "opinion", ttlSeconds: 900, url: "https://www.citizen.co.za/news/opinion/feed/" },
++  { id: "iol-opinion", ...iol, section: "opinion", ttlSeconds: 900, url: "https://iol.co.za/rss/iol/opinion/" }
++];
++var FEED_BY_ID = Object.fromEntries(FEEDS.map((f) => [f.id, f]));
++var LISTING_SOURCES = [
++  {
++    id: "govposts",
++    kind: "vacancies",
++    name: "GovPosts",
++    home: "https://govposts.co.za/",
++    // GovPosts asks for this line to be shown with its data, linked to its site.
++    credit: "Data: govposts.co.za, from DPSA Public Service Vacancy Circulars"
++  },
++  { id: "dpsa", kind: "vacancies", name: "DPSA vacancy circular", home: "https://www.dpsa.gov.za/newsroom/psvc/" },
++  { id: "smartrecruiters", kind: "vacancies", name: "SmartRecruiters", home: "https://jobs.smartrecruiters.com/" },
++  { id: "greenhouse", kind: "vacancies", name: "Greenhouse", home: "https://www.greenhouse.com/" },
++  { id: "jobicy", kind: "vacancies", name: "Jobicy", home: "https://jobicy.com/" },
++  { id: "adzuna", kind: "vacancies", name: "Adzuna South Africa", home: "https://www.adzuna.co.za/", needsKey: true },
++  { id: "artscape", kind: "gigs", name: "Artscape Theatre Centre", home: "https://www.artscape.co.za/" },
++  { id: "statetheatre", kind: "gigs", name: "South African State Theatre", home: "https://www.statetheatre.co.za/" },
++  { id: "stellenbosch", kind: "gigs", name: "Visit Stellenbosch", home: "https://www.visitstellenbosch.org/" },
++  { id: "ticketmaster", kind: "gigs", name: "Ticketmaster South Africa", home: "https://www.ticketmaster.co.za/", needsKey: true },
++  { id: "quicket", kind: "gigs", name: "Quicket", home: "https://www.quicket.co.za/", needsKey: true }
++];
++var LISTING_SOURCE_BY_ID = Object.fromEntries(LISTING_SOURCES.map((s) => [s.id, s]));
++
++// src/lib/newsroom.ts
++var PROJECT = "javkaoplhtexqslyphqe";
++var EDGE = `https://${PROJECT}.supabase.co/functions/v1/newsroom-public`;
++var REST = `https://${PROJECT}.supabase.co/rest/v1`;
++var ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imphdmthb3BsaHRleHFzbHlwaHFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAxNTYwNTIsImV4cCI6MjEwNTczMjA1Mn0.hQohGkYy6f6UcYd8oNuaU29iRfxljrF0zDG5xqJSXEM";
++var CMS_ORIGIN = "https://cms.180news.co.za";
++var REST_TIMEOUT_MS = 9e3;
++var EDGE_TIMEOUT_MS = 4e3;
++var MAX_ARTICLES = 60;
++var TITLE_MAX = 140;
++var SUMMARY_MAX = 300;
++var BODY_MAX = 2e4;
++var AUTHOR_MAX = 60;
++var TAG_MAX = 24;
++var TAG_LIMIT = 5;
++function timeoutSignal(ms) {
++  if (typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
++  const controller = new AbortController();
++  setTimeout(() => controller.abort(), ms);
++  return controller.signal;
++}
++var text = (value, max) => typeof value === "string" ? value.trim().slice(0, max) : "";
++function absoluteImage(value) {
++  if (typeof value !== "string") return void 0;
++  const url = value.trim();
++  if (!url) return void 0;
++  if (/^https?:\/\//i.test(url)) return url;
++  if (url.startsWith("/")) return `${CMS_ORIGIN}${url}`;
++  return void 0;
++}
++function cleanUrl(value) {
++  if (typeof value !== "string") return "";
++  let raw = value.trim();
++  if (!raw) return "";
++  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) raw = `https://${raw}`;
++  return /^https?:\/\//i.test(raw) ? raw : "";
++}
++function cleanTags(value) {
++  if (!Array.isArray(value)) return [];
++  const out = [];
++  for (const entry of value) {
++    if (typeof entry !== "string") continue;
++    const tag = entry.replace(/[#/\\?%]/g, " ").replace(/\s+/g, " ").trim().slice(0, TAG_MAX);
++    if (tag && !out.some((t) => t.toLowerCase() === tag.toLowerCase())) out.push(tag);
++    if (out.length >= TAG_LIMIT) break;
++  }
++  return out;
++}
++function parseTime(value) {
++  if (typeof value !== "string" || !value) return null;
++  const parsed = Date.parse(value.endsWith("Z") || /[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`);
++  return Number.isFinite(parsed) ? parsed : null;
++}
++function cleanLinks(media, extra) {
++  const out = [];
++  const add = (value) => {
++    const url = cleanUrl(value);
++    if (url && /(?:youtube\.com|youtu\.be|facebook\.com|fb\.watch)/i.test(url) && !out.includes(url)) out.push(url);
++  };
++  if (Array.isArray(media)) {
++    for (const clip of media) {
++      if (!clip || typeof clip !== "object" || Array.isArray(clip)) continue;
++      const item = clip;
++      const id = typeof item.youtube_id === "string" ? item.youtube_id : typeof item.youtubeId === "string" ? item.youtubeId : "";
++      if (id) add(`https://www.youtube.com/watch?v=${id}`);
++      else add(item.url);
++    }
++  }
++  if (Array.isArray(extra)) for (const entry of extra) add(entry);
++  return out;
++}
++function mapNewsroomArticle(raw, now = Date.now()) {
++  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
++  const r = raw;
++  const numericId = typeof r.id === "number" && Number.isSafeInteger(r.id) ? r.id : null;
++  const title = text(r.headline, TITLE_MAX);
++  const body = text(r.body, BODY_MAX) || text(r.summary, BODY_MAX);
++  if (!numericId || numericId < 1 || !title || !body) return null;
++  const section = typeof r.section === "string" ? r.section : "";
++  if (!Object.prototype.hasOwnProperty.call(SECTION_BY_ID, section)) return null;
++  const published = parseTime(r.publish_at);
++  if (published !== null && published > now + 6e4) return null;
++  const createdAt = parseTime(r.created_at) ?? published ?? now;
++  const image = absoluteImage(r.image_url);
++  const links = cleanLinks(r.media, r.links);
++  const tags = cleanTags(r.tags);
++  const placement = typeof r.placement === "string" ? r.placement : "";
++  return {
++    id: `my-cms${numericId}`,
++    title,
++    summary: text(r.summary, SUMMARY_MAX),
++    body,
++    author: text(r.author_name, AUTHOR_MAX) || "180news Newsroom",
++    section,
++    ...image ? { image } : {},
++    ...links.length ? { links } : {},
++    ...tags.length ? { tags } : {},
++    createdAt,
++    updatedAt: parseTime(r.updated_at) ?? createdAt,
++    hidden: false,
++    pinned: placement === "main",
++    headline: placement === "headline",
++    fromNewsroom: true
++  };
++}
++function adTarget(position, slot) {
++  if (position === "leaderboard") return { id: "banner", position: "abovemenu" };
++  if (position === "mid") return { id: "home", position: "middle" };
++  if (position === "bottom") return { id: "home", position: "bottom" };
++  if (position === "top") return { id: "home", position: "top" };
++  if (position === "sidebar" || slot === "sidebar") return { id: "article", position: "below" };
++  if (slot === "top") return { id: "header", position: "header" };
++  if (slot === "mid") return { id: "home", position: "middle" };
++  if (slot === "bottom") return { id: "home", position: "bottom" };
++  if (slot === "article") return { id: "article", position: "inline" };
++  return null;
++}
++function mapNewsroomAds(raw) {
++  const out = {};
++  if (!Array.isArray(raw)) return out;
++  const area = (ad) => (ad.w ?? 0) * (ad.h ?? 0);
++  for (const entry of raw) {
++    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
++    const r = entry;
++    if (r.enabled !== true) continue;
++    const image = absoluteImage(r.image_url);
++    if (!image) continue;
++    const target = adTarget(text(r.position, 24), text(r.slot, 24));
++    if (!target) continue;
++    const ad = {
++      enabled: true,
++      position: target.position,
++      image,
++      ...typeof r.width === "number" && r.width > 0 ? { w: r.width } : {},
++      ...typeof r.height === "number" && r.height > 0 ? { h: r.height } : {},
++      name: text(r.advertiser, 80) || text(r.slot_name, 80) || "Advertisement",
++      url: cleanUrl(r.link_url)
++    };
++    const held = out[target.id];
++    if (!held || area(ad) > area(held)) out[target.id] = { ...ad, position: held ? held.position : ad.position };
++  }
++  return out;
++}
++function mapNewsroomLayout(raw) {
++  if (!Array.isArray(raw)) return null;
++  const out = [];
++  for (const entry of raw) {
++    if (typeof entry !== "string") continue;
++    if (!Object.prototype.hasOwnProperty.call(SECTION_BY_ID, entry)) continue;
++    if (isListingSection(entry)) continue;
++    const id = entry;
++    if (!out.includes(id)) out.push(id);
++  }
++  return out.length ? out : null;
++}
++function collectArticles(payload) {
++  const found = [];
++  const push = (value) => {
++    if (value) found.push(value);
++  };
++  push(payload.lead);
++  if (Array.isArray(payload.headlines)) for (const entry of payload.headlines) push(entry);
++  if (Array.isArray(payload.latest)) for (const entry of payload.latest) push(entry);
++  if (Array.isArray(payload.sections)) {
++    for (const block of payload.sections) {
++      if (block && typeof block === "object" && Array.isArray(block.stories)) {
++        for (const story of block.stories) push(story);
++      }
++    }
++  }
++  const seen = /* @__PURE__ */ new Set();
++  const out = [];
++  for (const raw of found) {
++    const article = mapNewsroomArticle(raw);
++    if (!article || seen.has(article.id)) continue;
++    if (raw === payload.lead) article.pinned = true;
++    seen.add(article.id);
++    out.push(article);
++  }
++  out.sort((a, b) => (b.publishAt ?? b.createdAt) - (a.publishAt ?? a.createdAt));
++  return out.slice(0, MAX_ARTICLES);
++}
++async function fetchJson(url, init, timeoutMs) {
++  const res = await fetch(url, { ...init, signal: timeoutSignal(timeoutMs), headers: { Accept: "application/json", ...init.headers ?? {} } });
++  if (!res.ok) throw new Error(`Newsroom responded ${res.status}`);
++  const type = res.headers.get("content-type") ?? "";
++  if (!type.includes("json")) throw new Error("Newsroom responded something else");
++  return res.json();
++}
++async function fetchHomepage() {
++  try {
++    const data = await fetchJson(
++      `${REST}/rpc/newsroom_public_homepage`,
++      { method: "POST", headers: { "Content-Type": "application/json", apikey: ANON_KEY }, body: "{}" },
++      REST_TIMEOUT_MS
++    );
++    if (data && typeof data === "object" && !Array.isArray(data)) return data;
++  } catch {
++  }
++  try {
++    const data = await fetchJson(`${EDGE}?resource=homepage`, { cache: "no-store" }, EDGE_TIMEOUT_MS);
++    if (data && typeof data === "object" && !Array.isArray(data)) return data;
++  } catch {
++  }
++  return null;
++}
++function layoutFromPayload(payload) {
++  const sections = payload.sections;
++  if (!Array.isArray(sections)) return null;
++  const slugs = [];
++  for (const entry of sections) {
++    if (entry && typeof entry === "object" && !Array.isArray(entry)) {
++      const slug = entry.slug;
++      if (typeof slug === "string") slugs.push(slug);
++    }
++  }
++  return mapNewsroomLayout(slugs);
++}
++async function loadNewsroom() {
++  const payload = await fetchHomepage();
++  if (!payload) return null;
++  const layout = layoutFromPayload(payload);
++  const adsEnabled = payload.ads_enabled === true;
++  const contact = payload.contact && typeof payload.contact === "object" && !Array.isArray(payload.contact) ? payload.contact : {};
++  const crawl = payload.crawl && typeof payload.crawl === "object" && !Array.isArray(payload.crawl) ? payload.crawl : {};
++  return {
++    articles: collectArticles(payload),
++    layout,
++    ads: mapNewsroomAds(payload.ads),
++    adsEnabled,
++    contact: {
++      ...text(contact.email, 120) ? { email: text(contact.email, 120) } : {},
++      ...text(contact.phone, 30) ? { phone: text(contact.phone, 30) } : {},
++      ...text(contact.ads_phone, 30) ? { ads_phone: text(contact.ads_phone, 30) } : {}
++    },
++    crawlMessage: typeof crawl.message === "string" && crawl.message.trim() ? crawl.message.trim() : null
++  };
++}
++var NEWSROOM_API_HREF = `${REST}/rpc/newsroom_public_homepage?apikey=${ANON_KEY}`;
++
++// src/server/story-meta.ts
++var SITE = "https://www.180news.co.za";
++var FALLBACK_IMAGE = `${SITE}/og.png`;
++var ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
++var HOST_PATTERN = /^[a-z0-9.-]{1,100}$/i;
++var LOOKUP_BUDGET_MS = 3e3;
++function escapeAttr(value) {
++  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
++}
++function clampText(value, max) {
++  if (typeof value !== "string") return "";
++  return value.replace(/\s+/g, " ").trim().slice(0, max);
++}
++async function findStory(id, origin) {
++  try {
++    const desk = await loadNewsroom();
++    const hit = desk?.articles.find((article) => article.id === id);
++    if (hit) {
++      return { title: hit.title, description: clampText(hit.summary || hit.body, 300), image: hit.image ?? null };
++    }
++  } catch {
++  }
++  try {
++    const res = await fetch(`${origin}/published.json`, {
++      headers: { Accept: "application/json" },
++      signal: AbortSignal.timeout(2e3)
++    });
++    if (res.ok) {
++      const file = await res.json();
++      const list = Array.isArray(file.articles) ? file.articles : [];
++      const raw = list.find(
++        (entry) => !!entry && typeof entry === "object" && entry.id === id
++      );
++      if (raw) {
++        return {
++          title: clampText(raw.title, 200),
++          description: clampText(raw.summary || raw.body, 300),
++          image: typeof raw.image === "string" && raw.image ? raw.image : null
++        };
++      }
++    }
++  } catch {
++  }
++  return null;
++}
++function setMeta(html, pattern, tag, value) {
++  if (pattern.test(html)) return html.replace(pattern, (_m, a, b) => `${a}${value}${b}`);
++  return html.replace("</head>", () => `    ${tag}
++  </head>`);
++}
++function withStoryMeta(html, id, meta) {
++  const url = `${SITE}/story/${id}`;
++  const title = escapeAttr(`${meta.title} | 180news`);
++  const description = escapeAttr(meta.description || "Read this story on 180news, live South African news.");
++  const image = escapeAttr(meta.image && /^https?:\/\//i.test(meta.image) ? meta.image : FALLBACK_IMAGE);
++  let out = html.replace(/<title>[^<]*<\/title>/, () => `<title>${title}</title>`);
++  out = setMeta(out, /(<meta property="og:title" content=")[^"]*(")/, `<meta property="og:title" content="${title}" />`, title);
++  out = setMeta(out, /(<meta property="og:description" content=")[^"]*(")/, `<meta property="og:description" content="${description}" />`, description);
++  out = setMeta(out, /(<meta property="og:image" content=")[^"]*(")/, `<meta property="og:image" content="${image}" />`, image);
++  out = setMeta(out, /(<meta property="og:type" content=")[^"]*(")/, '<meta property="og:type" content="article" />', "article");
++  out = setMeta(out, /(<meta property="og:url" content=")[^"]*(")/, `<meta property="og:url" content="${url}" />`, url);
++  out = setMeta(out, /(<meta name="twitter:card" content=")[^"]*(")/, '<meta name="twitter:card" content="summary_large_image" />', "summary_large_image");
++  out = setMeta(out, /(<meta name="twitter:title" content=")[^"]*(")/, `<meta name="twitter:title" content="${title}" />`, title);
++  out = setMeta(out, /(<meta name="twitter:description" content=")[^"]*(")/, `<meta name="twitter:description" content="${description}" />`, description);
++  out = setMeta(out, /(<meta name="twitter:image" content=")[^"]*(")/, `<meta name="twitter:image" content="${image}" />`, image);
++  return out;
++}
++async function handler(req, res) {
++  const started = Date.now();
++  let id = "";
++  try {
++    res.setHeader("X-Content-Type-Options", "nosniff");
++    if (req.method && req.method !== "GET" && req.method !== "HEAD") {
++      res.statusCode = 405;
++      res.setHeader("Allow", "GET, HEAD");
++      res.end(JSON.stringify({ error: "Method not allowed" }));
++      return;
++    }
++    try {
++      id = new URL(req.url ?? "/", "http://localhost").searchParams.get("id") ?? "";
++    } catch {
++      id = "";
++    }
++    if (!ID_PATTERN.test(id)) id = "";
++    const hostHeader = typeof req.headers?.host === "string" ? req.headers.host : "";
++    const origin = HOST_PATTERN.test(hostHeader) ? `https://${hostHeader}` : SITE;
++    let html = dist_default;
++    let state = "noid";
++    if (id) {
++      let timer;
++      const budget = new Promise((resolve) => {
++        timer = setTimeout(() => resolve(null), LOOKUP_BUDGET_MS);
++      });
++      const meta = await Promise.race([findStory(id, origin), budget]);
++      if (timer) clearTimeout(timer);
++      if (meta && meta.title) {
++        html = withStoryMeta(dist_default, id, meta);
++        state = "hit";
++      } else {
++        state = "miss";
++      }
++    }
++    res.statusCode = 200;
++    res.setHeader("Content-Type", "text/html; charset=utf-8");
++    res.setHeader("Cache-Control", "public, max-age=60, s-maxage=300");
++    res.setHeader("X-OG", `${state} id=${id || "-"} ms=${Date.now() - started}`);
++    res.end(html);
++  } catch (err) {
++    const detail = (err instanceof Error ? err.message : "unknown").replace(/[\r\n]+/g, " ").slice(0, 100);
++    try {
++      res.statusCode = 200;
++      res.setHeader("Content-Type", "text/html; charset=utf-8");
++      res.setHeader("X-OG", `err id=${id || "-"} ms=${Date.now() - started} ${detail}`);
++      res.end(dist_default);
++    } catch {
++      res.statusCode = 500;
++      res.end("");
++    }
++  }
++}
++export {
++  handler as default
++};
+-- 
+2.39.5
+
