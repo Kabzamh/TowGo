@@ -1,0 +1,290 @@
+From 8a4069414868e34875fb545c194beecd67ee0fe4 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.ai>
+Date: Mon, 14 Dec 2026 17:23:21 +0000
+Subject: [PATCH] feat(cms): retire the owner@ demo profile - block its
+ sign-in, drop the login card, reassign demo data
+
+---
+ src/lib/demoData.ts | 49 ++++++++++++++++++---------------------------
+ src/lib/supabase.ts |  5 +++++
+ src/pages/Login.tsx | 43 +--------------------------------------
+ 3 files changed, 26 insertions(+), 71 deletions(-)
+
+diff --git a/src/lib/demoData.ts b/src/lib/demoData.ts
+index ca099dd..ad01ece 100644
+--- a/src/lib/demoData.ts
++++ b/src/lib/demoData.ts
+@@ -23,7 +23,7 @@ export const demoSeed = {
+       "views": 1192,
+       "created_at": "2026-11-24T15:20:00+00:00",
+       "updated_at": "2026-11-24T14:34:28.508+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 19,
+@@ -46,7 +46,7 @@ export const demoSeed = {
+       "views": 1184,
+       "created_at": "2026-11-24T15:10:00+00:00",
+       "updated_at": "2026-11-24T14:33:32.981+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 17,
+@@ -69,7 +69,7 @@ export const demoSeed = {
+       "views": 1176,
+       "created_at": "2026-11-24T15:00:00+00:00",
+       "updated_at": "2026-11-24T14:31:49.626+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 18,
+@@ -92,7 +92,7 @@ export const demoSeed = {
+       "views": 1168,
+       "created_at": "2026-11-24T14:40:00+00:00",
+       "updated_at": "2026-11-24T14:30:33.76+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 16,
+@@ -115,7 +115,7 @@ export const demoSeed = {
+       "views": 1015,
+       "created_at": "2026-11-24T14:28:53.617+00:00",
+       "updated_at": "2026-11-24T14:28:53.617+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 15,
+@@ -138,7 +138,7 @@ export const demoSeed = {
+       "views": 1007,
+       "created_at": "2026-11-24T08:58:45.552+00:00",
+       "updated_at": "2026-11-24T14:41:07.565+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 14,
+@@ -161,7 +161,7 @@ export const demoSeed = {
+       "views": 999,
+       "created_at": "2026-11-23T20:38:03.304+00:00",
+       "updated_at": "2026-11-23T20:38:03.304+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 13,
+@@ -184,7 +184,7 @@ export const demoSeed = {
+       "views": 991,
+       "created_at": "2026-11-23T14:45:12.632+00:00",
+       "updated_at": "2026-11-23T14:45:12.632+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 12,
+@@ -207,7 +207,7 @@ export const demoSeed = {
+       "views": 983,
+       "created_at": "2026-11-23T14:36:32.53+00:00",
+       "updated_at": "2026-11-23T14:47:49.821+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 11,
+@@ -230,7 +230,7 @@ export const demoSeed = {
+       "views": 830,
+       "created_at": "2026-11-22T23:16:01.719+00:00",
+       "updated_at": "2026-11-23T06:45:48.311+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 10,
+@@ -253,7 +253,7 @@ export const demoSeed = {
+       "views": 822,
+       "created_at": "2026-11-22T21:39:42.575+00:00",
+       "updated_at": "2026-11-22T21:39:42.575+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 9,
+@@ -276,7 +276,7 @@ export const demoSeed = {
+       "views": 814,
+       "created_at": "2026-11-22T20:07:01.159+00:00",
+       "updated_at": "2026-11-22T20:09:12.454+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 8,
+@@ -299,7 +299,7 @@ export const demoSeed = {
+       "views": 806,
+       "created_at": "2026-11-22T19:13:43.009+00:00",
+       "updated_at": "2026-11-22T19:17:38.124+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 6,
+@@ -322,7 +322,7 @@ export const demoSeed = {
+       "views": 798,
+       "created_at": "2026-11-21T16:36:20.434+00:00",
+       "updated_at": "2026-11-22T19:17:06.233+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 5,
+@@ -345,7 +345,7 @@ export const demoSeed = {
+       "views": 645,
+       "created_at": "2026-11-21T15:30:00+00:00",
+       "updated_at": "2026-11-22T08:52:39.772+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 4,
+@@ -368,7 +368,7 @@ export const demoSeed = {
+       "views": 637,
+       "created_at": "2026-11-21T15:20:00+00:00",
+       "updated_at": "2026-11-22T19:17:02.276+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 3,
+@@ -391,7 +391,7 @@ export const demoSeed = {
+       "views": 629,
+       "created_at": "2026-11-21T14:46:22.345+00:00",
+       "updated_at": "2026-11-22T19:16:57.06+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 2,
+@@ -414,7 +414,7 @@ export const demoSeed = {
+       "views": 621,
+       "created_at": "2026-11-21T02:22:08.245+00:00",
+       "updated_at": "2026-11-22T08:51:57.006+00:00",
+-      "created_by": "demo-owner"
++      "created_by": "demo-editor"
+     },
+     {
+       "id": 9001,
+@@ -641,21 +641,12 @@ export const demoSeed = {
+     }
+   ],
+   "team": [
+-    {
+-      "id": 1,
+-      "user_id": "demo-owner",
+-      "name": "Kabelo Zwelibuyile Hlongwane",
+-      "email": "owner@180news.co.za",
+-      "role": "owner",
+-      "active": true,
+-      "created_at": "2026-01-10T08:00:00.000Z"
+-    },
+     {
+       "id": 2,
+       "user_id": "demo-editor",
+       "name": "Thandi Mokoena",
+       "email": "editor@180news.co.za",
+-      "role": "editor",
++      "role": "owner",
+       "active": true,
+       "created_at": "2026-02-12T08:00:00.000Z"
+     },
+@@ -1280,7 +1271,7 @@ export const demoSeed = {
+     }
+   ],
+   "prefs": {
+-    "email": "owner@180news.co.za",
++    "email": "editor@180news.co.za",
+     "notify_publish": true,
+     "notify_review": true,
+     "notify_comments": true,
+diff --git a/src/lib/supabase.ts b/src/lib/supabase.ts
+index 8f47443..62ac5b8 100644
+--- a/src/lib/supabase.ts
++++ b/src/lib/supabase.ts
+@@ -133,6 +133,11 @@ const auth = {
+     // Browser-local demo accounts: the desk stays usable offline.
+     const store = getStore();
+     const cleanEmail = email.trim().toLowerCase();
++    // The owner@ demo profile is retired: even browsers that still hold it in
++    // local storage must not sign in with it.
++    if (cleanEmail === 'owner@180news.co.za') {
++      return { data: { session: null, user: null }, error: { message: 'This account has been disabled. Sign in with your newsroom account instead.' } };
++    }
+     const cred = store.authUsers.find((u) => u.email.toLowerCase() === cleanEmail);
+     if (!cred || cred.password !== password) {
+       return { data: { session: null, user: null }, error: { message: 'Invalid login credentials' } };
+diff --git a/src/pages/Login.tsx b/src/pages/Login.tsx
+index 5f17378..0287932 100644
+--- a/src/pages/Login.tsx
++++ b/src/pages/Login.tsx
+@@ -81,7 +81,7 @@ export default function Login() {
+     const f: Record<string, string> = {};
+     if (!email.trim()) f.email = 'Enter your email address.';
+     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) {
+-      f.email = 'Enter a valid email address, for example owner@180news.co.za.';
++      f.email = 'Enter a valid email address, for example admin@180news.co.za.';
+     }
+     if (!password) f.password = 'Enter your password.';
+     setFields(f);
+@@ -270,47 +270,6 @@ export default function Login() {
+               Sign in with Google
+             </Button>
+ 
+-            <div className="mt-6 rounded-xl border border-line bg-paper p-4 text-sm">
+-              <p className="font-bold text-ink">Owner desk account</p>
+-              <p className="mt-1 text-[13.5px] text-muted">
+-                Kabelo Zwelibuyile Hlongwane — full publish, layout, ads, analytics and media access. A newsroom account
+-                (for example admin@180news.co.za) signs in the same way when the shared newsroom is reachable; this local
+-                account works offline.
+-              </p>
+-              <dl className="mt-2 space-y-1 text-[13.5px]">
+-                <div className="flex gap-2">
+-                  <dt className="w-20 text-muted">Owner</dt>
+-                  <dd className="font-bold text-ink">Kabelo Zwelibuyile Hlongwane</dd>
+-                </div>
+-                <div className="flex gap-2">
+-                  <dt className="w-20 text-muted">Sign-in</dt>
+-                  <dd className="font-bold break-all text-ink">owner@180news.co.za</dd>
+-                </div>
+-                <div className="flex gap-2">
+-                  <dt className="w-20 text-muted">Contact</dt>
+-                  <dd className="font-bold break-all text-ink">zweli@180news.co.za</dd>
+-                </div>
+-                <div className="flex gap-2">
+-                  <dt className="w-20 text-muted">Password</dt>
+-                  <dd className="font-bold text-ink">newsroom180</dd>
+-                </div>
+-              </dl>
+-              <Button
+-                type="button"
+-                variant="navy"
+-                size="sm"
+-                className="mt-3"
+-                onClick={() => {
+-                  setEmail('owner@180news.co.za');
+-                  setPassword('newsroom180');
+-                  setFields({});
+-                  setError(null);
+-                }}
+-              >
+-                Fill these in
+-              </Button>
+-            </div>
+-
+             <p className="mt-6 text-center text-sm text-muted lg:hidden">
+               <Link to="/site" className="font-bold text-navy hover:underline">
+                 Open the public news app →
+-- 
+2.39.5
+
