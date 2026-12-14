@@ -1,0 +1,128 @@
+From 79846ad550552f648c7026f88d5cf256708c445e Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.ai>
+Date: Mon, 14 Dec 2026 19:08:54 +0000
+Subject: [PATCH] feat(cms): Show live renders the actual www.180news.co.za
+ with a clean loading state
+
+---
+ src/components/Layout.tsx | 66 ++++++++++++++++++++++++++-------------
+ 1 file changed, 44 insertions(+), 22 deletions(-)
+
+diff --git a/src/components/Layout.tsx b/src/components/Layout.tsx
+index 9d461c1..43aa0b6 100644
+--- a/src/components/Layout.tsx
++++ b/src/components/Layout.tsx
+@@ -93,9 +93,10 @@ const nav = [
+   },
+ ];
+ 
+-/** Live preview of /site — a scaled browser window onto the news app, at a
+- *  chosen viewport width (desktop / tablet / mobile) so the desk can see how
+- *  stories render on each screen before readers do. */
++/** The actual live news app (www.180news.co.za) as a scaled browser window —
++ *  desktop, tablet or mobile — with a clean loading state while the reader
++ *  site paints. Remounts (via key) on every desk save so it always shows the
++ *  newest published state. */
+ function LiveNewsPreview({
+   reloadKey,
+   viewport,
+@@ -108,6 +109,7 @@ function LiveNewsPreview({
+   const shellRef = useRef<HTMLDivElement>(null);
+   const [scale, setScale] = useState(0.5);
+   const [offset, setOffset] = useState(0);
++  const [loading, setLoading] = useState(true);
+ 
+   useEffect(() => {
+     const el = shellRef.current;
+@@ -126,20 +128,34 @@ function LiveNewsPreview({
+   }, [viewport, onScale]);
+ 
+   return (
+-    <div ref={shellRef} className="relative h-full min-h-0 w-full overflow-hidden bg-[#e9edf1]">
+-      <iframe
+-        key={reloadKey}
+-        title="Live 180news app"
+-        src="/site"
+-        className="absolute top-0 left-0 border-0 bg-paper shadow-[0_18px_50px_-18px_rgba(15,23,42,0.45)]"
+-        style={{
+-          width: viewport,
+-          height: scale > 0 ? `${100 / scale}%` : '200%',
+-          left: offset,
+-          transform: `scale(${scale})`,
+-          transformOrigin: 'top left',
+-        }}
+-      />
++    <div className="h-full w-full bg-[#e9edf1] p-3">
++      <div
++        ref={shellRef}
++        className="relative h-full w-full overflow-hidden rounded-xl bg-[#e9edf1] shadow-[0_24px_60px_-24px_rgba(15,23,42,0.4)] ring-1 ring-black/5"
++      >
++        <iframe
++          key={reloadKey}
++          title="Live 180news app"
++          src="https://www.180news.co.za"
++          onLoad={() => setLoading(false)}
++          className="absolute top-0 left-0 border-0 bg-paper"
++          style={{
++            width: viewport,
++            height: scale > 0 ? `${100 / scale}%` : '200%',
++            left: offset,
++            transform: `scale(${scale})`,
++            transformOrigin: 'top left',
++          }}
++        />
++        {loading && (
++          <div className="absolute inset-0 z-10 grid place-items-center bg-[#e9edf1]">
++            <div className="flex flex-col items-center gap-3 text-muted">
++              <RefreshCw className="h-6 w-6 animate-spin text-navy" aria-hidden />
++              <p className="text-[13px] font-semibold">Loading the live news app…</p>
++            </div>
++          </div>
++        )}
++      </div>
+     </div>
+   );
+ }
+@@ -419,9 +435,9 @@ export default function Layout() {
+             >
+               <RefreshCw className={cn('h-3.5 w-3.5', reloadSpin && 'animate-spin')} /> Reload
+             </button>
+-            <Link to="/site" target="_blank" className="text-sm font-bold text-brand-bright hover:underline">
++            <a href="https://www.180news.co.za" target="_blank" rel="noreferrer" className="text-sm font-bold text-brand-bright hover:underline">
+               Open ↗
+-            </Link>
++            </a>
+           </div>
+ 
+           {/* Browser chrome: traffic lights, live URL, viewport presets, zoom */}
+@@ -431,10 +447,16 @@ export default function Layout() {
+               <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
+               <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
+             </span>
+-            <span className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-0.5 text-[12px] font-medium text-muted">
++            <a
++              href="https://www.180news.co.za"
++              target="_blank"
++              rel="noreferrer"
++              title="Open the live news app in a new tab"
++              className="flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full border border-line bg-paper px-3 py-0.5 text-[12px] font-medium text-muted hover:border-line-strong hover:text-navy"
++            >
+               <Lock className="h-3 w-3 shrink-0 text-emerald-600" aria-hidden />
+               <span className="truncate">www.180news.co.za</span>
+-            </span>
++            </a>
+             <span className="flex shrink-0 items-center gap-1" role="group" aria-label="Preview width">
+               {([
+                 { id: 'desktop', label: 'Desktop', w: 1440, Icon: Monitor },
+@@ -464,7 +486,7 @@ export default function Layout() {
+           </div>
+ 
+           <div className="min-h-0 flex-1">
+-            <LiveNewsPreview reloadKey={previewKey} viewport={previewViewport} onScale={handlePreviewScale} />
++            <LiveNewsPreview key={previewKey} reloadKey={previewKey} viewport={previewViewport} onScale={handlePreviewScale} />
+           </div>
+         </section>
+       )}
+-- 
+2.39.5
+
