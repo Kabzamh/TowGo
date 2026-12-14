@@ -1,0 +1,221 @@
+From 5d38fb63672d402be7bcde99fc28083259cdac5b Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.ai>
+Date: Mon, 14 Dec 2026 19:52:01 +0000
+Subject: [PATCH] feat(app): per-story Open Graph meta so forwarded links show
+ the article thumbnail
+
+---
+ index.html               |   7 +-
+ package.json             |   2 +-
+ src/server/story-meta.ts | 153 +++++++++++++++++++++++++++++++++++++++
+ vercel.json              |   4 +
+ 4 files changed, 164 insertions(+), 2 deletions(-)
+ create mode 100644 src/server/story-meta.ts
+
+diff --git a/index.html b/index.html
+index 502d84d..f6c1e86 100644
+--- a/index.html
++++ b/index.html
+@@ -16,7 +16,12 @@
+     <meta property="og:title" content="180news — Live South African news headlines" />
+     <meta property="og:description" content="Live headlines from South African and international newsrooms, on one front page." />
+     <meta property="og:type" content="website" />
+-    <meta property="og:image" content="/og.png" />
++    <meta property="og:url" content="https://www.180news.co.za/" />
++    <meta property="og:image" content="https://www.180news.co.za/og.png" />
++    <meta name="twitter:card" content="summary_large_image" />
++    <meta name="twitter:title" content="180news — Live South African news headlines" />
++    <meta name="twitter:description" content="Live headlines from South African and international newsrooms, on one front page." />
++    <meta name="twitter:image" content="https://www.180news.co.za/og.png" />
+     <link rel="preconnect" href="https://fonts.googleapis.com" />
+     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+     <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+diff --git a/package.json b/package.json
+index 1740d6b..02ba447 100644
+--- a/package.json
++++ b/package.json
+@@ -8,7 +8,7 @@
+     "build": "node scripts/published.mjs && node scripts/sitemap.mjs && npm run build:api && tsc -b && vite build",
+     "lint": "eslint .",
+     "preview": "vite preview",
+-    "build:api": "esbuild src/server/feed.ts src/server/listings.ts src/server/board.ts --bundle --platform=node --format=esm --target=node20 --outdir=api --log-level=warning",
++    "build:api": "esbuild src/server/feed.ts src/server/listings.ts src/server/board.ts src/server/story-meta.ts --bundle --platform=node --format=esm --target=node20 --outdir=api --log-level=warning",
+     "snapshot": "esbuild scripts/snapshot.ts --bundle --platform=node --format=esm --target=node20 --outfile=node_modules/.tmp/snapshot.mjs --log-level=warning && node node_modules/.tmp/snapshot.mjs",
+     "snapshot:listings": "esbuild scripts/listings-snapshot.ts --bundle --platform=node --format=esm --target=node20 --outfile=node_modules/.tmp/listings-snapshot.mjs --log-level=warning && node node_modules/.tmp/listings-snapshot.mjs",
+     "snapshot:board": "esbuild scripts/board-snapshot.ts --bundle --platform=node --format=esm --target=node20 --outfile=node_modules/.tmp/board-snapshot.mjs --log-level=warning && node node_modules/.tmp/board-snapshot.mjs"
+diff --git a/src/server/story-meta.ts b/src/server/story-meta.ts
+new file mode 100644
+index 0000000..a963ef4
+--- /dev/null
++++ b/src/server/story-meta.ts
+@@ -0,0 +1,153 @@
++import { loadNewsroom } from '../lib/newsroom'
++
++/**
++ * GET /api/story-meta?id=my-cms9124
++ *
++ * Answers a story URL with the site's own HTML, but with the Open Graph and
++ * Twitter tags rewritten to that story's headline, standfirst and picture, so
++ * WhatsApp, Facebook and X show the article's thumbnail when the link is
++ * forwarded. vercel.json sends /story/:id here before the SPA rewrite;
++ * bundled to api/story-meta.js by `npm run build:api`.
++ *
++ * A missing or slow newsroom never breaks the page: plain index.html is
++ * always the fallback, and the lookup is held to a short budget.
++ */
++
++interface Req {
++  url?: string
++  method?: string
++  headers?: Record<string, string | string[] | undefined>
++}
++
++interface Res {
++  statusCode: number
++  setHeader(name: string, value: string): void
++  end(body?: string): void
++}
++
++interface StoryMeta {
++  title: string
++  description: string
++  image: string | null
++}
++
++const SITE = 'https://www.180news.co.za'
++const FALLBACK_IMAGE = `${SITE}/og.png`
++const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
++const HOST_PATTERN = /^[a-z0-9.-]{1,100}$/i
++const LOOKUP_BUDGET_MS = 6_000
++
++/** Keep a headline or standfirst safe inside an HTML attribute. */
++function escapeAttr(value: string): string {
++  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
++}
++
++function clampText(value: unknown, max: number): string {
++  if (typeof value !== 'string') return ''
++  return value.replace(/\s+/g, ' ').trim().slice(0, max)
++}
++
++/** The story behind this id: the live newsroom first, the shipped file as fallback. */
++async function findStory(id: string, origin: string): Promise<StoryMeta | null> {
++  try {
++    const desk = await loadNewsroom()
++    const hit = desk?.articles.find((article) => article.id === id)
++    if (hit) {
++      return { title: hit.title, description: clampText(hit.summary || hit.body, 300), image: hit.image ?? null }
++    }
++  } catch {
++    /* the newsroom is unreachable: carry on with the file that ships with the site */
++  }
++  try {
++    const res = await fetch(`${origin}/published.json`, { headers: { Accept: 'application/json' } })
++    if (res.ok) {
++      const file = (await res.json()) as { articles?: unknown }
++      const list = Array.isArray(file.articles) ? file.articles : []
++      const raw = list.find(
++        (entry): entry is Record<string, unknown> =>
++          !!entry && typeof entry === 'object' && (entry as Record<string, unknown>).id === id,
++      )
++      if (raw) {
++        return {
++          title: clampText(raw.title, 200),
++          description: clampText(raw.summary || raw.body, 300),
++          image: typeof raw.image === 'string' && raw.image ? raw.image : null,
++        }
++      }
++    }
++  } catch {
++    /* fall through to the site's own meta */
++  }
++  return null
++}
++
++/** Swap the static tags for the story's own, and add the Twitter set. */
++function withStoryMeta(html: string, id: string, meta: StoryMeta): string {
++  const url = `${SITE}/story/${id}`
++  const title = escapeAttr(`${meta.title} | 180news`)
++  const description = escapeAttr(meta.description || 'Read this story on 180news, live South African news.')
++  const image = escapeAttr(meta.image && /^https?:\/\//i.test(meta.image) ? meta.image : FALLBACK_IMAGE)
++
++  let out = html.replace(/<title>[^<]*<\/title>/, () => `<title>${title}</title>`)
++  out = out.replace(/(<meta property="og:title" content=")[^"]*(")/, (_m, a: string, b: string) => `${a}${title}${b}`)
++  out = out.replace(/(<meta property="og:description" content=")[^"]*(")/, (_m, a: string, b: string) => `${a}${description}${b}`)
++  out = out.replace(/(<meta property="og:image" content=")[^"]*(")/, (_m, a: string, b: string) => `${a}${image}${b}`)
++  out = out.replace(/(<meta property="og:type" content=")[^"]*(")/, (_m, a: string, b: string) => `${a}article${b}`)
++  const extra =
++    `    <meta property="og:url" content="${url}" />\n` +
++    `    <meta name="twitter:card" content="summary_large_image" />\n` +
++    `    <meta name="twitter:title" content="${title}" />\n` +
++    `    <meta name="twitter:description" content="${description}" />\n` +
++    `    <meta name="twitter:image" content="${image}" />`
++  return out.replace('</head>', () => `${extra}\n  </head>`)
++}
++
++export default async function handler(req: Req, res: Res): Promise<void> {
++  res.setHeader('X-Content-Type-Options', 'nosniff')
++
++  if (req.method && req.method !== 'GET' && req.method !== 'HEAD') {
++    res.statusCode = 405
++    res.setHeader('Allow', 'GET, HEAD')
++    res.end(JSON.stringify({ error: 'Method not allowed' }))
++    return
++  }
++
++  let id = ''
++  try {
++    id = new URL(req.url ?? '/', 'http://localhost').searchParams.get('id') ?? ''
++  } catch {
++    id = ''
++  }
++  if (!ID_PATTERN.test(id)) id = ''
++
++  const hostHeader = typeof req.headers?.host === 'string' ? req.headers.host : ''
++  const origin = HOST_PATTERN.test(hostHeader) ? `https://${hostHeader}` : SITE
++
++  // The shell always answers, even when the newsroom is slow: a story page
++  // must never fail because its meta could not be looked up.
++  let html: string
++  try {
++    const page = await fetch(`${origin}/index.html`)
++    html = await page.text()
++  } catch {
++    res.statusCode = 502
++    res.setHeader('Content-Type', 'application/json; charset=utf-8')
++    res.end(JSON.stringify({ error: 'Shell unavailable' }))
++    return
++  }
++
++  if (id) {
++    let timer: ReturnType<typeof setTimeout> | undefined
++    const budget = new Promise<null>((resolve) => {
++      timer = setTimeout(() => resolve(null), LOOKUP_BUDGET_MS)
++    })
++    const meta = await Promise.race([findStory(id, origin), budget])
++    if (timer) clearTimeout(timer)
++    if (meta && meta.title) html = withStoryMeta(html, id, meta)
++  }
++
++  res.statusCode = 200
++  res.setHeader('Content-Type', 'text/html; charset=utf-8')
++  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300')
++  res.end(html)
++}
+diff --git a/vercel.json b/vercel.json
+index 573ed19..08ec694 100644
+--- a/vercel.json
++++ b/vercel.json
+@@ -1,5 +1,9 @@
+ {
+   "rewrites": [
++    {
++      "source": "/story/:id",
++      "destination": "/api/story-meta?id=:id"
++    },
+     {
+       "source": "/((?!api/).*)",
+       "destination": "/index.html"
+-- 
+2.39.5
+
