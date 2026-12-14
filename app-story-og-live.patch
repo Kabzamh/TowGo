@@ -1,0 +1,196 @@
+From 4013c7a8ea1de9fcfaccd47cfda2472f78c379f4 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.ai>
+Date: Mon, 14 Dec 2026 20:36:53 +0000
+Subject: [PATCH] fix(app): inline the page shell into story-meta - no runtime
+ fetch, X-OG diagnostics, 3s budget
+
+---
+ package.json             |   4 +-
+ src/server/story-meta.ts | 111 +++++++++++++++++++++++----------------
+ src/vite-env.d.ts        |   5 ++
+ 3 files changed, 72 insertions(+), 48 deletions(-)
+ create mode 100644 src/vite-env.d.ts
+
+diff --git a/package.json b/package.json
+index 02ba447..23a44bb 100644
+--- a/package.json
++++ b/package.json
+@@ -5,10 +5,10 @@
+   "type": "module",
+   "scripts": {
+     "dev": "vite",
+-    "build": "node scripts/published.mjs && node scripts/sitemap.mjs && npm run build:api && tsc -b && vite build",
++    "build": "node scripts/published.mjs && node scripts/sitemap.mjs && tsc -b && vite build && npm run build:api",
+     "lint": "eslint .",
+     "preview": "vite preview",
+-    "build:api": "esbuild src/server/feed.ts src/server/listings.ts src/server/board.ts src/server/story-meta.ts --bundle --platform=node --format=esm --target=node20 --outdir=api --log-level=warning",
++    "build:api": "esbuild src/server/feed.ts src/server/listings.ts src/server/board.ts src/server/story-meta.ts --bundle --platform=node --format=esm --target=node20 --outdir=api --loader:.html=text --log-level=warning",
+     "snapshot": "esbuild scripts/snapshot.ts --bundle --platform=node --format=esm --target=node20 --outfile=node_modules/.tmp/snapshot.mjs --log-level=warning && node node_modules/.tmp/snapshot.mjs",
+     "snapshot:listings": "esbuild scripts/listings-snapshot.ts --bundle --platform=node --format=esm --target=node20 --outfile=node_modules/.tmp/listings-snapshot.mjs --log-level=warning && node node_modules/.tmp/listings-snapshot.mjs",
+     "snapshot:board": "esbuild scripts/board-snapshot.ts --bundle --platform=node --format=esm --target=node20 --outfile=node_modules/.tmp/board-snapshot.mjs --log-level=warning && node node_modules/.tmp/board-snapshot.mjs"
+diff --git a/src/server/story-meta.ts b/src/server/story-meta.ts
+index c9aa5d0..ab2ed8b 100644
+--- a/src/server/story-meta.ts
++++ b/src/server/story-meta.ts
+@@ -1,3 +1,4 @@
++import shell from '../../dist/index.html'
+ import { loadNewsroom } from '../lib/newsroom'
+ 
+ /**
+@@ -7,10 +8,12 @@ import { loadNewsroom } from '../lib/newsroom'
+  * Twitter tags rewritten to that story's headline, standfirst and picture, so
+  * WhatsApp, Facebook and X show the article's thumbnail when the link is
+  * forwarded. vercel.json sends /story/:id here before the SPA rewrite;
+- * bundled to api/story-meta.js by `npm run build:api`.
++ * bundled to api/story-meta.js by `npm run build:api`, which runs after the
++ * vite build so the page shell can be inlined as a string.
+  *
+- * A missing or slow newsroom never breaks the page: plain index.html is
+- * always the fallback, and the lookup is held to a short budget.
++ * The shell never travels over the network at runtime, and the newsroom
++ * lookup is held to a short budget: a story page answers even when the
++ * newsroom is slow, and the X-OG response header says what happened.
+  */
+ 
+ interface Req {
+@@ -35,7 +38,7 @@ const SITE = 'https://www.180news.co.za'
+ const FALLBACK_IMAGE = `${SITE}/og.png`
+ const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
+ const HOST_PATTERN = /^[a-z0-9.-]{1,100}$/i
+-const LOOKUP_BUDGET_MS = 6_000
++const LOOKUP_BUDGET_MS = 3_000
+ 
+ /** Keep a headline or standfirst safe inside an HTML attribute. */
+ function escapeAttr(value: string): string {
+@@ -59,7 +62,10 @@ async function findStory(id: string, origin: string): Promise<StoryMeta | null>
+     /* the newsroom is unreachable: carry on with the file that ships with the site */
+   }
+   try {
+-    const res = await fetch(`${origin}/published.json`, { headers: { Accept: 'application/json' } })
++    const res = await fetch(`${origin}/published.json`, {
++      headers: { Accept: 'application/json' },
++      signal: AbortSignal.timeout(2_000),
++    })
+     if (res.ok) {
+       const file = (await res.json()) as { articles?: unknown }
+       const list = Array.isArray(file.articles) ? file.articles : []
+@@ -112,51 +118,64 @@ function withStoryMeta(html: string, id: string, meta: StoryMeta): string {
+ }
+ 
+ export default async function handler(req: Req, res: Res): Promise<void> {
+-  res.setHeader('X-Content-Type-Options', 'nosniff')
+-
+-  if (req.method && req.method !== 'GET' && req.method !== 'HEAD') {
+-    res.statusCode = 405
+-    res.setHeader('Allow', 'GET, HEAD')
+-    res.end(JSON.stringify({ error: 'Method not allowed' }))
+-    return
+-  }
+-
++  const started = Date.now()
+   let id = ''
+   try {
+-    id = new URL(req.url ?? '/', 'http://localhost').searchParams.get('id') ?? ''
+-  } catch {
+-    id = ''
+-  }
+-  if (!ID_PATTERN.test(id)) id = ''
++    res.setHeader('X-Content-Type-Options', 'nosniff')
+ 
+-  const hostHeader = typeof req.headers?.host === 'string' ? req.headers.host : ''
+-  const origin = HOST_PATTERN.test(hostHeader) ? `https://${hostHeader}` : SITE
++    if (req.method && req.method !== 'GET' && req.method !== 'HEAD') {
++      res.statusCode = 405
++      res.setHeader('Allow', 'GET, HEAD')
++      res.end(JSON.stringify({ error: 'Method not allowed' }))
++      return
++    }
+ 
+-  // The shell always answers, even when the newsroom is slow: a story page
+-  // must never fail because its meta could not be looked up.
+-  let html: string
+-  try {
+-    const page = await fetch(`${origin}/index.html`)
+-    html = await page.text()
+-  } catch {
+-    res.statusCode = 502
+-    res.setHeader('Content-Type', 'application/json; charset=utf-8')
+-    res.end(JSON.stringify({ error: 'Shell unavailable' }))
+-    return
+-  }
++    try {
++      id = new URL(req.url ?? '/', 'http://localhost').searchParams.get('id') ?? ''
++    } catch {
++      id = ''
++    }
++    if (!ID_PATTERN.test(id)) id = ''
++
++    const hostHeader = typeof req.headers?.host === 'string' ? req.headers.host : ''
++    const origin = HOST_PATTERN.test(hostHeader) ? `https://${hostHeader}` : SITE
++
++    // The shell is inlined at build time: no runtime fetch, no way for the
++    // page to fail because of it. Only the story lookup has a time budget.
++    let html = shell
++    let state = 'noid'
++    if (id) {
++      let timer: ReturnType<typeof setTimeout> | undefined
++      const budget = new Promise<null>((resolve) => {
++        timer = setTimeout(() => resolve(null), LOOKUP_BUDGET_MS)
++      })
++      const meta = await Promise.race([findStory(id, origin), budget])
++      if (timer) clearTimeout(timer)
++      if (meta && meta.title) {
++        html = withStoryMeta(shell, id, meta)
++        state = 'hit'
++      } else {
++        state = 'miss'
++      }
++    }
+ 
+-  if (id) {
+-    let timer: ReturnType<typeof setTimeout> | undefined
+-    const budget = new Promise<null>((resolve) => {
+-      timer = setTimeout(() => resolve(null), LOOKUP_BUDGET_MS)
+-    })
+-    const meta = await Promise.race([findStory(id, origin), budget])
+-    if (timer) clearTimeout(timer)
+-    if (meta && meta.title) html = withStoryMeta(html, id, meta)
++    res.statusCode = 200
++    res.setHeader('Content-Type', 'text/html; charset=utf-8')
++    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300')
++    res.setHeader('X-OG', `${state} id=${id || '-'} ms=${Date.now() - started}`)
++    res.end(html)
++  } catch (err) {
++    // A story page must never die with its meta: serve the plain shell and
++    // leave a breadcrumb in a header for whoever is debugging at 2am.
++    const detail = (err instanceof Error ? err.message : 'unknown').replace(/[\r\n]+/g, ' ').slice(0, 100)
++    try {
++      res.statusCode = 200
++      res.setHeader('Content-Type', 'text/html; charset=utf-8')
++      res.setHeader('X-OG', `err id=${id || '-'} ms=${Date.now() - started} ${detail}`)
++      res.end(shell)
++    } catch {
++      res.statusCode = 500
++      res.end('')
++    }
+   }
+-
+-  res.statusCode = 200
+-  res.setHeader('Content-Type', 'text/html; charset=utf-8')
+-  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300')
+-  res.end(html)
+ }
+diff --git a/src/vite-env.d.ts b/src/vite-env.d.ts
+new file mode 100644
+index 0000000..379856c
+--- /dev/null
++++ b/src/vite-env.d.ts
+@@ -0,0 +1,5 @@
++/** The built page shell, inlined into the story-meta function at build time. */
++declare module '*.html' {
++  const html: string
++  export default html
++}
+-- 
+2.39.5
+
