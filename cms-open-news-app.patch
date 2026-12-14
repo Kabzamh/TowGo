@@ -1,0 +1,36 @@
+From f71cf93dcccfde9f908b088462ddfb9e44543ff0 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.ai>
+Date: Mon, 14 Dec 2026 18:26:36 +0000
+Subject: [PATCH] feat(cms): Open news app menu item opens www.180news.co.za in
+ a new tab
+
+---
+ src/components/Layout.tsx | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/src/components/Layout.tsx b/src/components/Layout.tsx
+index 0754c1d..7992827 100644
+--- a/src/components/Layout.tsx
++++ b/src/components/Layout.tsx
+@@ -272,13 +272,15 @@ export default function Layout() {
+       </nav>
+ 
+       <div className="space-y-0.5 border-t border-line/60 p-2.5">
+-        <Link
+-          to="/site"
++        <a
++          href="https://www.180news.co.za"
++          target="_blank"
++          rel="noreferrer"
+           onClick={() => setOpen(false)}
+           className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[14.5px] font-semibold text-navy hover:bg-navy-tint"
+         >
+           <ExternalLink className="h-[17px] w-[17px]" /> Open news app
+-        </Link>
++        </a>
+         <button
+           type="button"
+           onClick={() => signOut()}
+-- 
+2.39.5
+
