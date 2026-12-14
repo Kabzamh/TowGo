@@ -1,0 +1,54 @@
+From 8b80783b9da22264d166ba9495994e0842892d1c Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.ai>
+Date: Mon, 14 Dec 2026 19:20:57 +0000
+Subject: [PATCH] feat(app): share row on every article - WhatsApp, X,
+ Facebook, Telegram, Email, copy link
+
+---
+ src/pages/Story.tsx | 20 ++++++++++++++++----
+ 1 file changed, 16 insertions(+), 4 deletions(-)
+
+diff --git a/src/pages/Story.tsx b/src/pages/Story.tsx
+index 932e152..b43f818 100644
+--- a/src/pages/Story.tsx
++++ b/src/pages/Story.tsx
+@@ -131,6 +131,16 @@ function ShareRow({ item }: { item: NewsItem }) {
+             Facebook
+           </a>
+         </li>
++        <li>
++          <a href={`https://t.me/share/url?url=${url}&text=${text}`} target="_blank" rel="noopener noreferrer" className={pill}>
++            Telegram
++          </a>
++        </li>
++        <li>
++          <a href={`mailto:?subject=${text}&body=${url}`} className={pill}>
++            Email
++          </a>
++        </li>
+         <li>
+           <button type="button" onClick={copy} className={pill}>
+             {copied ? <Check size={16} strokeWidth={2.6} className="text-brand" aria-hidden="true" /> : <Link2 size={16} strokeWidth={2.3} aria-hidden="true" />}
+@@ -409,13 +419,15 @@ function StoryView({ item, notice }: { item: NewsItem; notice?: string }) {
+                   </p>
+                 )}
+               </div>
+-
+-              <div className="mt-8">
+-                <ShareRow item={item} />
+-              </div>
+             </>
+           )}
+ 
++          {!notice && (
++            <div className="mt-8">
++              <ShareRow item={item} />
++            </div>
++          )}
++
+           {publisher && (
+             <p className="mt-4 border-t border-line pt-4 text-sm text-muted">
+               More from{' '}
+-- 
+2.39.5
+
