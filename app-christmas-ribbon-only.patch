@@ -1,0 +1,174 @@
+From 6fa69a51202001e64f029a28723f562bdeda5531 Mon Sep 17 00:00:00 2001
+From: Agent <dev@arena.local>
+Date: Tue, 15 Dec 2026 03:10:15 +0000
+Subject: [PATCH] =?UTF-8?q?feat(theme):=20lighten=20Christmas=20to=20the?=
+ =?UTF-8?q?=20ribbon=20only=20=E2=80=94=20no=20snow,=20no=20footer=20line?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/App.tsx                  |  3 +--
+ src/components/Christmas.tsx | 35 ---------------------------
+ src/components/Chrome.tsx    |  8 -------
+ src/index.css                | 46 ------------------------------------
+ 4 files changed, 1 insertion(+), 91 deletions(-)
+
+diff --git a/src/App.tsx b/src/App.tsx
+index 5bda3fe..591ae7b 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -2,7 +2,7 @@ import { useEffect } from 'react'
+ import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
+ import { AdminGate } from './components/AdminGate'
+ import { BottomTabs, Footer, NewStoriesPill } from './components/Chrome'
+-import { FallingSnow, FestiveRibbon } from './components/Christmas'
++import { FestiveRibbon } from './components/Christmas'
+ import { Header } from './components/Header'
+ import { AuthProvider } from './lib/auth'
+ import { ControlProvider } from './lib/control'
+@@ -89,7 +89,6 @@ function Shell() {
+       </main>
+       <Footer />
+       <BottomTabs />
+-      <FallingSnow />
+     </div>
+   )
+ }
+diff --git a/src/components/Christmas.tsx b/src/components/Christmas.tsx
+index 1c4f6d7..d091898 100644
+--- a/src/components/Christmas.tsx
++++ b/src/components/Christmas.tsx
+@@ -1,4 +1,3 @@
+-import { useMemo } from 'react'
+ import { festiveGreeting } from '../lib/festive'
+ 
+ /** The season's ribbon above the masthead; nothing to render for the rest of the year. */
+@@ -13,37 +12,3 @@ export function FestiveRibbon() {
+     </div>
+   )
+ }
+-
+-/** Gentle falling snow over the page: decorative, pointer-transparent, and hidden for reduced motion. */
+-export function FallingSnow() {
+-  const flakes = useMemo(
+-    () =>
+-      Array.from({ length: 18 }, (_, i) => ({
+-        left: `${(i * 61) % 100}%`, // spread across the width, no clumping
+-        size: 3 + ((i * 7) % 4) * 1.5, // 3 – 7.5px
+-        duration: 13 + ((i * 5) % 9), // 13 – 21 seconds
+-        delay: -((i * 3.7) % 18), // start mid-fall, no waiting at the top
+-        opacity: 0.45 + ((i * 3) % 5) * 0.1, // 0.45 – 0.85
+-      })),
+-    [],
+-  )
+-  if (!festiveGreeting()) return null
+-  return (
+-    <div className="snow-layer" aria-hidden="true">
+-      {flakes.map((flake, i) => (
+-        <span
+-          key={i}
+-          className="snowflake"
+-          style={{
+-            left: flake.left,
+-            width: flake.size,
+-            height: flake.size,
+-            opacity: flake.opacity,
+-            animationDuration: `${flake.duration}s`,
+-            animationDelay: `${flake.delay}s`,
+-          }}
+-        />
+-      ))}
+-    </div>
+-  )
+-}
+diff --git a/src/components/Chrome.tsx b/src/components/Chrome.tsx
+index c657636..a16b0f0 100644
+--- a/src/components/Chrome.tsx
++++ b/src/components/Chrome.tsx
+@@ -8,7 +8,6 @@ import { useSaved } from '../lib/saved'
+ import { Logo } from './Header'
+ import { NewsletterSignup } from './NewsletterSignup'
+ import { SocialLinks } from './SocialLinks'
+-import { festiveGreeting } from '../lib/festive'
+ 
+ /** App-style tab bar for phones. */
+ export function BottomTabs() {
+@@ -74,7 +73,6 @@ export function NewStoriesPill() {
+ 
+ export function Footer() {
+   const year = new Date().getFullYear()
+-  const greeting = festiveGreeting()
+   const { settings, sections } = useControl()
+   const link = 'inline-flex min-h-9 items-center text-[15px] text-white/85 hover:text-white hover:underline'
+   return (
+@@ -93,12 +91,6 @@ export function Footer() {
+             180news brings the latest headlines from South African and international newsrooms onto one front page. Every story links to the
+             publisher that reported it.
+           </p>
+-          {greeting && (
+-            <p className="mt-3 text-[15px] font-bold text-white">
+-              <span aria-hidden="true">🎄 </span>
+-              {greeting}
+-            </p>
+-          )}
+           <p className="mt-4 text-[15px] font-bold">180news.co.za</p>
+           <address className="mt-3 not-italic">
+             <h2 className="sr-only">Contact the newsroom</h2>
+diff --git a/src/index.css b/src/index.css
+index 6400d6c..e3f89f6 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -258,49 +258,3 @@
+   font-size: 14px;
+   color: var(--color-muted, #555);
+ }
+-
+-
+-/* Christmas season (see lib/festive.ts): gentle snow over the page. */
+-.snow-layer {
+-  position: fixed;
+-  inset: 0;
+-  z-index: 40;
+-  overflow: hidden;
+-  pointer-events: none;
+-}
+-
+-.snowflake {
+-  position: absolute;
+-  top: -14px;
+-  border-radius: 9999px;
+-  background: #fff;
+-  box-shadow: 0 0 3px rgb(3 6 137 / 0.3);
+-  pointer-events: none;
+-  animation-name: snow-fall;
+-  animation-timing-function: linear;
+-  animation-iteration-count: infinite;
+-}
+-
+-@keyframes snow-fall {
+-  0% {
+-    transform: translate3d(-8px, -16px, 0);
+-  }
+-  25% {
+-    transform: translate3d(9px, 26vh, 0);
+-  }
+-  50% {
+-    transform: translate3d(-7px, 53vh, 0);
+-  }
+-  75% {
+-    transform: translate3d(8px, 79vh, 0);
+-  }
+-  100% {
+-    transform: translate3d(-5px, 112vh, 0);
+-  }
+-}
+-
+-@media (prefers-reduced-motion: reduce) {
+-  .snowflake {
+-    display: none;
+-  }
+-}
+-- 
+2.39.5
+
