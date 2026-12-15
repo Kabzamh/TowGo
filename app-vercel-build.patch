@@ -1,0 +1,34 @@
+From 9e7cc89038ffa8b0fe3315c35192169f2925c1a2 Mon Sep 17 00:00:00 2001
+From: Agent <agent@arena.local>
+Date: Tue, 15 Dec 2026 00:29:13 +0000
+Subject: [PATCH] fix(deploy): run the full build on Vercel so story-meta ships
+ fresh
+
+Without an explicit buildCommand the Vite preset ran vite build alone and
+never build:api, so api/story-meta kept shipping the committed artifact
+with an old homepage html baked in. Every full page load of /story/...
+then requested a retired bundle hash, got index.html back from the
+catch-all as text/html, and the module loader MIME-blocked it: white
+page. Homepage clicks worked because they never leave the client.
+
+npm run build runs published, sitemap, tsc, vite and build:api in the
+designed order, so the embedded shell always matches the deploy.
+---
+ vercel.json | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/vercel.json b/vercel.json
+index 2c8137c..b086cab 100644
+--- a/vercel.json
++++ b/vercel.json
+@@ -13,5 +13,6 @@
+       "destination": "/index.html"
+     }
+   ],
+-  "installCommand": "npm install --ignore-scripts"
++  "installCommand": "npm install --ignore-scripts",
++  "buildCommand": "npm run build"
+ }
+-- 
+2.39.5
+
