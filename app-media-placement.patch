@@ -1,0 +1,135 @@
+From d5f48c6cfd6fc2a77d6d085ca66141cebae1516c Mon Sep 17 00:00:00 2001
+From: Agent <agent@local>
+Date: Tue, 15 Dec 2026 10:47:16 +0000
+Subject: [PATCH] Honor attachment placement: above, inside, or after the story
+
+---
+ src/lib/feed/types.ts |  2 ++
+ src/lib/newsroom.ts   |  3 +++
+ src/pages/Story.tsx   | 53 +++++++++++++++++++++++++++++++++++++++++--
+ 3 files changed, 56 insertions(+), 2 deletions(-)
+
+diff --git a/src/lib/feed/types.ts b/src/lib/feed/types.ts
+index 5f41e30..a7644fb 100644
+--- a/src/lib/feed/types.ts
++++ b/src/lib/feed/types.ts
+@@ -123,6 +123,8 @@ export interface MediaRef {
+   caption?: string
+   /** A newsroom attachment arrives with its own URL — no on-device copy exists. */
+   url?: string
++  /** Where a newsroom attachment sits relative to the body. */
++  placement?: 'top' | 'middle' | 'bottom'
+ }
+ 
+ export type FeedApiEntry = { ok: true; items: NewsItem[]; fetchedAt: number } | { ok: false; error: string }
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index e87427f..f76674c 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -136,6 +136,8 @@ function mapNewsroomMedia(raw: unknown): MediaRef[] {
+     if (!kind) continue
+     const name = text(item.file_name, 120) || text(item.title, 120) || 'Attachment'
+     const caption = text(item.caption, 140) || text(item.title, 140)
++    const placement =
++      item.placement === 'top' || item.placement === 'middle' || item.placement === 'bottom' ? item.placement : undefined
+     out.push({
+       id: `nm-${out.length}`,
+       kind,
+@@ -143,6 +145,7 @@ function mapNewsroomMedia(raw: unknown): MediaRef[] {
+       type: typeof item.content_type === 'string' ? item.content_type : '',
+       size: typeof item.size === 'number' && Number.isFinite(item.size) ? item.size : 0,
+       ...(caption ? { caption } : {}),
++      ...(placement ? { placement } : {}),
+       url,
+     })
+   }
+diff --git a/src/pages/Story.tsx b/src/pages/Story.tsx
+index 42ca498..406ccfe 100644
+--- a/src/pages/Story.tsx
++++ b/src/pages/Story.tsx
+@@ -320,6 +320,21 @@ function ShareRow({ item }: { item: NewsItem }) {
+   )
+ }
+ 
++/** Cuts a sanitized HTML body at the last block boundary before its halfway
++ * point, so an attachment can break the text partway through. The tail comes
++ * back empty when there is nothing safe to cut — the caller then places the
++ * attachment at the end instead. */
++function splitHtmlAtMidpoint(html: string): [string, string] {
++  const mid = Math.floor(html.length / 2)
++  const closes = /<\/(?:p|h[1-6]|ul|ol|blockquote|figure|table|div|pre|section)>/gi
++  let cut = 0
++  let match: RegExpExecArray | null = null
++  while ((match = closes.exec(html)) && match.index + match[0].length <= mid) {
++    cut = match.index + match[0].length
++  }
++  return cut > 0 ? [html.slice(0, cut), html.slice(cut)] : [html, '']
++}
++
+ /** Full text of an article written in the app, with the ways to pass it on. */
+ function OwnArticle({ item }: { item: NewsItem }) {
+   const { settings, articles, liveAt, patchArticle, readerState } = useControl()
+@@ -329,6 +344,17 @@ function OwnArticle({ item }: { item: NewsItem }) {
+   const htmlBody = item.body && /<[a-z][\s\S]*>/i.test(item.body)
+     ? DOMPurify.sanitize(item.body, { USE_PROFILES: { html: true }, ADD_ATTR: ['target'] })
+     : null
++  // Each attachment declares where it sits: above the story, breaking up the
++  // body partway, or after it — the same three choices the editor offers.
++  const media = item.media ?? []
++  const topMedia = media.filter((m) => (m.placement ?? 'top') === 'top')
++  const middleMedia = media.filter((m) => m.placement === 'middle')
++  const bottomMedia = media.filter((m) => m.placement === 'bottom')
++  const bodySplit = htmlBody && middleMedia.length > 0 ? splitHtmlAtMidpoint(htmlBody) : null
++  const middleInside = middleMedia.length > 0 && (bodySplit ? bodySplit[1].length > 0 : !htmlBody && paragraphs.length > 1)
++  const midAt = Math.ceil(paragraphs.length / 2)
++  const strandedMiddle = middleMedia.length > 0 && !middleInside ? middleMedia : []
++  const endMedia = [...strandedMiddle, ...bottomMedia]
+   const plainBody = htmlBody ? (item.body ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : item.body ?? ''
+   const linkText = `${item.tags?.length ? `\n\nTags: ${item.tags.join(', ')}` : ''}${item.links?.length ? `\n\nLinks:\n${item.links.join('\n')}` : ''}`
+   const articleText = `${item.title}\nBy ${item.author ?? 'a 180news reader'}\n\n${item.summary}\n\n${plainBody}`
+@@ -363,9 +389,32 @@ function OwnArticle({ item }: { item: NewsItem }) {
+ 
+   return (
+     <>
++      {topMedia.length > 0 && <ArticleMedia media={topMedia} />}
+       <div className="mt-6 max-w-[64ch] space-y-5 text-[18px] leading-[1.7] text-body">
+         {htmlBody ? (
+-          <div className="article-body" dangerouslySetInnerHTML={{ __html: htmlBody }} />
++          bodySplit && bodySplit[1] ? (
++            <>
++              <div className="article-body" dangerouslySetInnerHTML={{ __html: bodySplit[0] }} />
++              <ArticleMedia media={middleMedia} />
++              <div className="article-body" dangerouslySetInnerHTML={{ __html: bodySplit[1] }} />
++            </>
++          ) : (
++            <div className="article-body" dangerouslySetInnerHTML={{ __html: htmlBody }} />
++          )
++        ) : middleInside ? (
++          <>
++            {paragraphs.slice(0, midAt).map((p, i) => (
++              <p key={i} className="whitespace-pre-line">
++                {p}
++              </p>
++            ))}
++            <ArticleMedia media={middleMedia} />
++            {paragraphs.slice(midAt).map((p, i) => (
++              <p key={`tail-${i}`} className="whitespace-pre-line">
++                {p}
++              </p>
++            ))}
++          </>
+         ) : (
+           paragraphs.map((p, i) => (
+             <p key={i} className="whitespace-pre-line">
+@@ -375,7 +424,7 @@ function OwnArticle({ item }: { item: NewsItem }) {
+         )}
+       </div>
+ 
+-      {item.media && item.media.length > 0 && <ArticleMedia media={item.media} />}
++      {endMedia.length > 0 && <ArticleMedia media={endMedia} />}
+       {item.links && item.links.length > 0 && <ArticleLinks links={item.links} />}
+ 
+       {item.tags && item.tags.length > 0 && (
+-- 
+2.39.5
+
