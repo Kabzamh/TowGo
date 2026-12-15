@@ -1,0 +1,222 @@
+From 1c80748427601797d5b430267b3842beeaf4087e Mon Sep 17 00:00:00 2001
+From: Agent <dev@arena.local>
+Date: Tue, 15 Dec 2026 03:03:08 +0000
+Subject: [PATCH] =?UTF-8?q?feat(theme):=20Christmas=20dressing=20=E2=80=94?=
+ =?UTF-8?q?=20festive=20ribbon,=20footer=20greeting=20and=20gentle=20snow?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Season-gated in lib/festive.ts (1 December – 6 January), so it turns
+itself on and off with no deploy:
+
+- gradient ribbon above the masthead with a live countdown to Christmas
+- footer greeting while the season lasts
+- 18 CSS-only snowflakes, pointer-transparent, hidden for reduced motion
+---
+ src/App.tsx                  |  3 +++
+ src/components/Christmas.tsx | 49 ++++++++++++++++++++++++++++++++++++
+ src/components/Chrome.tsx    |  8 ++++++
+ src/index.css                | 46 +++++++++++++++++++++++++++++++++
+ src/lib/festive.ts           | 18 +++++++++++++
+ 5 files changed, 124 insertions(+)
+ create mode 100644 src/components/Christmas.tsx
+ create mode 100644 src/lib/festive.ts
+
+diff --git a/src/App.tsx b/src/App.tsx
+index ac16c8d..5bda3fe 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -2,6 +2,7 @@ import { useEffect } from 'react'
+ import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
+ import { AdminGate } from './components/AdminGate'
+ import { BottomTabs, Footer, NewStoriesPill } from './components/Chrome'
++import { FallingSnow, FestiveRibbon } from './components/Christmas'
+ import { Header } from './components/Header'
+ import { AuthProvider } from './lib/auth'
+ import { ControlProvider } from './lib/control'
+@@ -54,6 +55,7 @@ function Shell() {
+       >
+         Skip to content
+       </a>
++      <FestiveRibbon />
+       <Header />
+       <NewStoriesPill />
+       <main id="main" tabIndex={-1} className="flex-1 outline-none">
+@@ -87,6 +89,7 @@ function Shell() {
+       </main>
+       <Footer />
+       <BottomTabs />
++      <FallingSnow />
+     </div>
+   )
+ }
+diff --git a/src/components/Christmas.tsx b/src/components/Christmas.tsx
+new file mode 100644
+index 0000000..1c4f6d7
+--- /dev/null
++++ b/src/components/Christmas.tsx
+@@ -0,0 +1,49 @@
++import { useMemo } from 'react'
++import { festiveGreeting } from '../lib/festive'
++
++/** The season's ribbon above the masthead; nothing to render for the rest of the year. */
++export function FestiveRibbon() {
++  const greeting = festiveGreeting()
++  if (!greeting) return null
++  return (
++    <div className="relative z-40 bg-gradient-to-r from-[#0b3d2e] via-[#890303] to-[#0b3d2e] px-4 py-1.5 text-center text-[13px] font-bold text-white">
++      <span aria-hidden="true">🎄 </span>
++      {greeting}
++      <span aria-hidden="true"> 🎄</span>
++    </div>
++  )
++}
++
++/** Gentle falling snow over the page: decorative, pointer-transparent, and hidden for reduced motion. */
++export function FallingSnow() {
++  const flakes = useMemo(
++    () =>
++      Array.from({ length: 18 }, (_, i) => ({
++        left: `${(i * 61) % 100}%`, // spread across the width, no clumping
++        size: 3 + ((i * 7) % 4) * 1.5, // 3 – 7.5px
++        duration: 13 + ((i * 5) % 9), // 13 – 21 seconds
++        delay: -((i * 3.7) % 18), // start mid-fall, no waiting at the top
++        opacity: 0.45 + ((i * 3) % 5) * 0.1, // 0.45 – 0.85
++      })),
++    [],
++  )
++  if (!festiveGreeting()) return null
++  return (
++    <div className="snow-layer" aria-hidden="true">
++      {flakes.map((flake, i) => (
++        <span
++          key={i}
++          className="snowflake"
++          style={{
++            left: flake.left,
++            width: flake.size,
++            height: flake.size,
++            opacity: flake.opacity,
++            animationDuration: `${flake.duration}s`,
++            animationDelay: `${flake.delay}s`,
++          }}
++        />
++      ))}
++    </div>
++  )
++}
+diff --git a/src/components/Chrome.tsx b/src/components/Chrome.tsx
+index a16b0f0..c657636 100644
+--- a/src/components/Chrome.tsx
++++ b/src/components/Chrome.tsx
+@@ -8,6 +8,7 @@ import { useSaved } from '../lib/saved'
+ import { Logo } from './Header'
+ import { NewsletterSignup } from './NewsletterSignup'
+ import { SocialLinks } from './SocialLinks'
++import { festiveGreeting } from '../lib/festive'
+ 
+ /** App-style tab bar for phones. */
+ export function BottomTabs() {
+@@ -73,6 +74,7 @@ export function NewStoriesPill() {
+ 
+ export function Footer() {
+   const year = new Date().getFullYear()
++  const greeting = festiveGreeting()
+   const { settings, sections } = useControl()
+   const link = 'inline-flex min-h-9 items-center text-[15px] text-white/85 hover:text-white hover:underline'
+   return (
+@@ -91,6 +93,12 @@ export function Footer() {
+             180news brings the latest headlines from South African and international newsrooms onto one front page. Every story links to the
+             publisher that reported it.
+           </p>
++          {greeting && (
++            <p className="mt-3 text-[15px] font-bold text-white">
++              <span aria-hidden="true">🎄 </span>
++              {greeting}
++            </p>
++          )}
+           <p className="mt-4 text-[15px] font-bold">180news.co.za</p>
+           <address className="mt-3 not-italic">
+             <h2 className="sr-only">Contact the newsroom</h2>
+diff --git a/src/index.css b/src/index.css
+index e3f89f6..6400d6c 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -258,3 +258,49 @@
+   font-size: 14px;
+   color: var(--color-muted, #555);
+ }
++
++
++/* Christmas season (see lib/festive.ts): gentle snow over the page. */
++.snow-layer {
++  position: fixed;
++  inset: 0;
++  z-index: 40;
++  overflow: hidden;
++  pointer-events: none;
++}
++
++.snowflake {
++  position: absolute;
++  top: -14px;
++  border-radius: 9999px;
++  background: #fff;
++  box-shadow: 0 0 3px rgb(3 6 137 / 0.3);
++  pointer-events: none;
++  animation-name: snow-fall;
++  animation-timing-function: linear;
++  animation-iteration-count: infinite;
++}
++
++@keyframes snow-fall {
++  0% {
++    transform: translate3d(-8px, -16px, 0);
++  }
++  25% {
++    transform: translate3d(9px, 26vh, 0);
++  }
++  50% {
++    transform: translate3d(-7px, 53vh, 0);
++  }
++  75% {
++    transform: translate3d(8px, 79vh, 0);
++  }
++  100% {
++    transform: translate3d(-5px, 112vh, 0);
++  }
++}
++
++@media (prefers-reduced-motion: reduce) {
++  .snowflake {
++    display: none;
++  }
++}
+diff --git a/src/lib/festive.ts b/src/lib/festive.ts
+new file mode 100644
+index 0000000..c509ea2
+--- /dev/null
++++ b/src/lib/festive.ts
+@@ -0,0 +1,18 @@
++/**
++ * Christmas dressing for the news app: live from 1 December through 6 January,
++ * then it packs itself away with no deploy needed.
++ */
++export function festiveGreeting(now: Date = new Date()): string | null {
++  const month = now.getMonth() // 0 = January
++  const day = now.getDate()
++  const inDecember = month === 11 && day >= 1
++  const inJanuary = month === 0 && day <= 6
++  if (!inDecember && !inJanuary) return null
++  if (month === 11 && day < 25) {
++    const days = 25 - day
++    return `${days} day${days === 1 ? '' : 's'} to Christmas — happy holidays from 180news`
++  }
++  if (month === 11) return 'Merry Christmas — from the 180news desk'
++  if (day === 1) return 'Happy New Year — from the 180news desk'
++  return "Season's greetings — from the 180news desk"
++}
+-- 
+2.39.5
+
