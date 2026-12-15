@@ -1,0 +1,67 @@
+From 2aa1d3e6af7ce934043c68690b52156179283a20 Mon Sep 17 00:00:00 2001
+From: Agent <dev@arena.local>
+Date: Tue, 15 Dec 2026 01:40:40 +0000
+Subject: [PATCH] fix(mail): normalize the live counts shape so the desk never
+ blanks after sign-in
+
+The live newsroom's newsroom_mail_counts RPC answers { unread } while the
+provider expected a full MailSummary. setSummary poisoned summary.counts
+and the next render threw on counts.inbox, unmounting the whole CMS
+(blank screen after logging in).
+
+- newsroomReadPreview now answers the counts route in MailSummary shape
+- MailContext.load refuses unrecognised bodies (keeps the last good summary)
+---
+ src/contexts/MailContext.tsx   | 16 +++++++++++++---
+ src/lib/newsroomReadPreview.ts |  8 +++++++-
+ 2 files changed, 20 insertions(+), 4 deletions(-)
+
+diff --git a/src/contexts/MailContext.tsx b/src/contexts/MailContext.tsx
+index 423634b..f20146f 100644
+--- a/src/contexts/MailContext.tsx
++++ b/src/contexts/MailContext.tsx
+@@ -87,9 +87,19 @@ export function MailProvider({ children }: { children: ReactNode }) {
+   const load = useCallback(async () => {
+     try {
+       const next = await api<MailSummary>(`${MAIL}&counts=1`);
+-      setSummary(next);
+-      announce(next);
+-      return next;
++      // The live newsroom answers the counts route with its own shape
++      // ({ unread }). Never let an unrecognised body replace the summary —
++      // summary.counts drives the whole desk's render, and a bad shape used
++      // to unmount the entire CMS (blank screen after signing in).
++      if (!next || typeof next !== 'object' || typeof next.counts?.inbox !== 'number') return null;
++      const normalized: MailSummary = {
++        email: next.email ?? null,
++        counts: { inbox: next.counts.inbox, alerts: next.counts.alerts ?? 0 },
++        recent: Array.isArray(next.recent) ? next.recent : [],
++      };
++      setSummary(normalized);
++      announce(normalized);
++      return normalized;
+     } catch {
+       return null; // the next check will try again
+     }
+diff --git a/src/lib/newsroomReadPreview.ts b/src/lib/newsroomReadPreview.ts
+index 25252ad..3193a93 100644
+--- a/src/lib/newsroomReadPreview.ts
++++ b/src/lib/newsroomReadPreview.ts
+@@ -64,7 +64,13 @@ export async function newsroomReadPreview(
+ 
+     // Mail: list, directory, counts, sync.
+     if (url.searchParams.get('resource') === 'mail') {
+-      if (url.searchParams.get('counts') === '1') return rpc('newsroom_mail_counts');
++      if (url.searchParams.get('counts') === '1') {
++        const r = await rpc('newsroom_mail_counts');
++        if (r.status !== 200) return r;
++        const unread = Number((r.body as { unread?: unknown } | null)?.unread ?? 0);
++        // Answer in the desk's MailSummary shape so the provider can consume it.
++        return { status: 200, body: { email: null, counts: { inbox: unread, alerts: 0 }, recent: [] } };
++      }
+       if (method === 'POST') {
+         const action = (payload as Record<string, unknown>)?.action as string | undefined;
+         if (action === 'sync') {
+-- 
+2.39.5
+
