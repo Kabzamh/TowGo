@@ -1,0 +1,138 @@
+From c886b304b7f8c0d8ef84363583b64020510baf80 Mon Sep 17 00:00:00 2001
+From: Agent <agent@arena.local>
+Date: Tue, 15 Dec 2026 01:10:49 +0000
+Subject: [PATCH] fix(mail): mount the mail provider in the live layout so the
+ pop-up actually renders
+
+The repo's src was rewritten through the GitHub web (delete + re-upload
+churn): the old Shell.tsx that hosted MailProvider disappeared behind
+Layout.tsx, AuthContext stopped exporting useMember, and the mail files
+were parked in tsconfig's exclude list instead of being fixed. Result:
+the new-mail pop-up existed in source but was never in the bundle - only
+the badge counts (Layout polls those itself) and the Mail page's reading
+dialog ever showed.
+
+Mount MailProvider around Layout inside ProtectedRoute, read member from
+useAuth() with null-safe seen-state keys, swap MailBell's dead cx import
+for cn, and un-exclude MailContext/mail/MailBell from tsc. Shell.tsx
+stays excluded: it is dead code now.
+---
+ src/App.tsx                  |  5 ++++-
+ src/components/MailBell.tsx  |  4 ++--
+ src/contexts/MailContext.tsx | 10 ++++++----
+ tsconfig.app.json            |  3 ---
+ 4 files changed, 12 insertions(+), 10 deletions(-)
+
+diff --git a/src/App.tsx b/src/App.tsx
+index 59ef783..036d3ac 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,6 +1,7 @@
+ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+ import { AuthProvider } from './contexts/AuthContext';
+ import ProtectedRoute from './components/ProtectedRoute';
++import { MailProvider } from './contexts/MailContext';
+ import Layout from './components/Layout';
+ import Login from './pages/Login';
+ import Dashboard from './pages/Dashboard';
+@@ -48,7 +49,9 @@ export default function App() {
+           <Route
+             element={
+               <ProtectedRoute>
+-                <Layout />
++                <MailProvider>
++                  <Layout />
++                </MailProvider>
+               </ProtectedRoute>
+             }
+           >
+diff --git a/src/components/MailBell.tsx b/src/components/MailBell.tsx
+index 74a50cb..68ee234 100644
+--- a/src/components/MailBell.tsx
++++ b/src/components/MailBell.tsx
+@@ -4,7 +4,7 @@ import { Bell, BellRing, Mail } from 'lucide-react';
+ import { useMail } from '../contexts/MailContext';
+ import { mailPath } from '../lib/mail';
+ import { timeAgo } from '../lib/format';
+-import { cx } from './ui';
++import { cn } from './ui';
+ 
+ /** The bell in the top bar: how much is unread, and the newest few to jump to. */
+ export function MailBell() {
+@@ -72,7 +72,7 @@ export function MailBell() {
+               {mail.recent.map((item) => (
+                 <li key={item.id}>
+                   <Link to={mailPath(item)} className="flex items-start gap-3 px-4 py-3 hover:bg-wash">
+-                    <span aria-hidden="true" className={cx('mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center', item.kind === 'alert' ? 'bg-brand-tint text-brand' : 'bg-navy-tint text-navy')}>
++                    <span aria-hidden="true" className={cn('mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center', item.kind === 'alert' ? 'bg-brand-tint text-brand' : 'bg-navy-tint text-navy')}>
+                       {item.kind === 'alert' ? <BellRing className="h-4 w-4" /> : <Mail className="h-4 w-4" />}
+                     </span>
+                     <span className="min-w-0">
+diff --git a/src/contexts/MailContext.tsx b/src/contexts/MailContext.tsx
+index d174e2f..423634b 100644
+--- a/src/contexts/MailContext.tsx
++++ b/src/contexts/MailContext.tsx
+@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
+ import { api } from '../lib/api';
+ import { MAIL, chime, deviceAlerts, mailPath, type MailSummary, type SyncResult } from '../lib/mail';
+ import { NewMailDialog } from '../components/NewMailDialog';
+-import { useMember } from './AuthContext';
++import { useAuth } from './AuthContext';
+ 
+ interface MailState extends MailSummary {
+   /** Unread mail plus unread alerts. */
+@@ -25,13 +25,15 @@ const POLL_MS = 30000;
+  * a note on screen, and on this device a browser notification and a sound if they are switched on.
+  */
+ export function MailProvider({ children }: { children: ReactNode }) {
+-  const member = useMember();
++  const member = useAuth().member;
+   const navigate = useNavigate();
+   const location = useLocation();
+   const [summary, setSummary] = useState<MailSummary>(EMPTY);
+   /** Fresh mail waiting in the pop-up; null once dismissed or opened. */
+   const [incoming, setIncoming] = useState<MailSummary['recent'] | null>(null);
+-  const seenKey = `180news-cms:mail-seen:${member.id}`;
++  // While the desk profile loads, member is null: park the seen-state under
++  // a scratch key so a transient null never opens a spurious window.
++  const seenKey = `180news-cms:mail-seen:${member?.id ?? 0}`;
+   const tick = useRef(0);
+ 
+   const announce = useCallback(
+@@ -95,7 +97,7 @@ export function MailProvider({ children }: { children: ReactNode }) {
+ 
+   const [imports, setImports] = useState(0);
+   const checking = useRef(false);
+-  const checkKey = `180news-cms:mail-check:${member.id}`;
++  const checkKey = `180news-cms:mail-check:${member?.id ?? 0}`;
+ 
+   const checkMailbox = useCallback(
+     async (now = false): Promise<SyncResult | null> => {
+diff --git a/tsconfig.app.json b/tsconfig.app.json
+index 83840e4..0524f67 100644
+--- a/tsconfig.app.json
++++ b/tsconfig.app.json
+@@ -24,12 +24,10 @@
+     "src/components/ClipsEditor.tsx",
+     "src/components/GlobalSearch.tsx",
+     "src/components/ImagePicker.tsx",
+-    "src/components/MailBell.tsx",
+     "src/components/RevisionsDialog.tsx",
+     "src/components/SeoCard.tsx",
+     "src/components/Shell.tsx",
+     "src/components/TagInput.tsx",
+-    "src/contexts/MailContext.tsx",
+     "src/lib/clips.ts",
+     "src/lib/desk.ts",
+     "src/lib/device.ts",
+@@ -37,7 +35,6 @@
+     "src/lib/format.ts",
+     "src/lib/houseAd.ts",
+     "src/lib/image.ts",
+-    "src/lib/mail.ts",
+     "src/pages/Live.tsx",
+     "src/pages/NotFound.tsx",
+     "src/pages/Records.tsx",
+-- 
+2.39.5
+
