@@ -1,0 +1,25 @@
+From 8fde40662abfa7841eb987b59abd13b3c0012c7b Mon Sep 17 00:00:00 2001
+From: Agent <dev@arena.local>
+Date: Tue, 15 Dec 2026 02:39:31 +0000
+Subject: [PATCH] fix(analytics): pass ad_id through the track bridge so ad
+ clicks attribute to CPC spend
+
+---
+ src/lib/newsroomReadPreview.ts | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/lib/newsroomReadPreview.ts b/src/lib/newsroomReadPreview.ts
+index 3193a93..c0178f6 100644
+--- a/src/lib/newsroomReadPreview.ts
++++ b/src/lib/newsroomReadPreview.ts
+@@ -759,6 +759,7 @@ export async function newsroomReadPreview(
+       p_article_id: articleId ? Number(articleId) : null,
+       p_path: String(body.path || body.page_path || ''),
+       p_kind: String(body.kind || 'view'),
++      p_ad_id: body.ad_id ? Number(body.ad_id) : null,
+     });
+   }
+ 
+-- 
+2.39.5
+

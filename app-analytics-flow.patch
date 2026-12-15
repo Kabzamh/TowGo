@@ -1,0 +1,218 @@
+From 8686ba05a4c4340ca6a9feaa7bc1d64116fc4cf8 Mon Sep 17 00:00:00 2001
+From: Agent <dev@arena.local>
+Date: Tue, 15 Dec 2026 02:39:22 +0000
+Subject: [PATCH] feat(analytics): count page visits, ad impressions and clicks
+ again
+
+The Dec 12 re-upload dropped the tracking senders and the newsroom ad id
+never reached the payload mapping. Restore what the CMS's analytics reads:
+
+- trackPageVisit on every public page (ScrollManager), skipping desk panels
+- AdSlot/HeaderAd/TopBanner fire ad_impression on show and ad_click on click
+- mapNewsroomAds keeps the newsroom id so clicks attribute to CPC spend
+- one shared newsroom_track sender for view/page/ad events
+---
+ src/App.tsx               |  9 +++++++-
+ src/components/AdSlot.tsx | 21 +++++++++++++++---
+ src/lib/control.tsx       |  2 ++
+ src/lib/newsroom.ts       | 46 ++++++++++++++++++++++++++++++++-------
+ 4 files changed, 66 insertions(+), 12 deletions(-)
+
+diff --git a/src/App.tsx b/src/App.tsx
+index 8119d90..ac16c8d 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -7,6 +7,7 @@ import { AuthProvider } from './lib/auth'
+ import { ControlProvider } from './lib/control'
+ import { NewsProvider } from './lib/news/store'
+ import { SavedProvider } from './lib/saved'
++import { trackPageVisit } from './lib/newsroom'
+ import About from './pages/About'
+ import Api from './pages/Api'
+ import Privacy from './pages/Privacy'
+@@ -26,7 +27,7 @@ import Tag from './pages/Tag'
+ 
+ /** New pages start at the top (or at the part linked to); Back/Forward keep the browser's restored position. */
+ function ScrollManager() {
+-  const { pathname, hash } = useLocation()
++  const { pathname, hash, search } = useLocation()
+   const type = useNavigationType()
+   useEffect(() => {
+     if (type === 'POP') return
+@@ -35,6 +36,12 @@ function ScrollManager() {
+     if (target) target.scrollIntoView()
+     else window.scrollTo(0, 0)
+   }, [pathname, hash, type])
++  // Every public page counts itself in the CMS's analytics; the desk's own
++  // panels (/control, /admin, /submit) are not reader traffic.
++  useEffect(() => {
++    if (pathname.startsWith('/control') || pathname.startsWith('/admin') || pathname === '/submit') return
++    trackPageVisit(pathname + search)
++  }, [pathname, search])
+   return null
+ }
+ 
+diff --git a/src/components/AdSlot.tsx b/src/components/AdSlot.tsx
+index 2ef24f1..5b6eef1 100644
+--- a/src/components/AdSlot.tsx
++++ b/src/components/AdSlot.tsx
+@@ -1,6 +1,18 @@
++import { useEffect, useRef } from 'react'
+ import { Phone } from 'lucide-react'
+ import { telHref, useControl } from '../lib/control'
+ import type { AdPosition, AdSlotId } from '../lib/control'
++import { trackAdClick, trackAdImpression } from '../lib/newsroom'
++
++/** The first time this instance actually shows its advert, tell the CMS's analytics. */
++function useAdImpression(ad: { id?: number; image?: string }, shown: boolean) {
++  const seen = useRef(false)
++  useEffect(() => {
++    if (!shown || seen.current) return
++    seen.current = true
++    trackAdImpression(ad.id)
++  }, [shown, ad.id])
++}
+ 
+ /**
+  * One advertising position. It carries the advert set in the Control panel,
+@@ -11,6 +23,7 @@ import type { AdPosition, AdSlotId } from '../lib/control'
+ export function AdSlot({ id, at, className = '' }: { id: AdSlotId; at: AdPosition; className?: string }) {
+   const { ads, settings } = useControl()
+   const ad = ads[id]
++  useAdImpression(ad, settings.adsOn && ad.enabled && ad.position === at && Boolean(ad.image))
+   if (!settings.adsOn || !ad.enabled || ad.position !== at) return null
+ 
+   const picture = ad.image && <img src={ad.image} alt={ad.name || 'Advertisement'} className="mx-auto block max-h-[280px] w-auto max-w-full" />
+@@ -21,7 +34,7 @@ export function AdSlot({ id, at, className = '' }: { id: AdSlotId; at: AdPositio
+       {picture ? (
+         <div className="bg-wash">
+           {ad.url ? (
+-            <a href={ad.url} target="_blank" rel="sponsored noopener noreferrer" className="block">
++            <a href={ad.url} target="_blank" rel="sponsored noopener noreferrer" className="block" onClick={() => trackAdClick(ad.id)}>
+               {picture}
+               <span className="sr-only">(opens in a new tab)</span>
+             </a>
+@@ -63,6 +76,7 @@ export function AdSlot({ id, at, className = '' }: { id: AdSlotId; at: AdPositio
+ export function HeaderAd({ className = '' }: { className?: string }) {
+   const { ads, settings } = useControl()
+   const ad = ads.header
++  useAdImpression(ad, settings.adsOn && ad.enabled && Boolean(ad.image))
+   if (!settings.adsOn || !ad.enabled) return null
+ 
+   const picture = ad.image && <img src={ad.image} alt={ad.name || 'Advertisement'} className="block max-h-[44px] w-auto max-w-full md:max-h-[60px]" />
+@@ -73,7 +87,7 @@ export function HeaderAd({ className = '' }: { className?: string }) {
+         <p className="mb-1 text-[10px] font-bold uppercase leading-none tracking-[0.1em] text-muted md:text-[11px]">Advertisement</p>
+         {picture ? (
+           ad.url ? (
+-            <a href={ad.url} target="_blank" rel="sponsored noopener noreferrer" className="block">
++            <a href={ad.url} target="_blank" rel="sponsored noopener noreferrer" className="block" onClick={() => trackAdClick(ad.id)}>
+               {picture}
+               <span className="sr-only">(opens in a new tab)</span>
+             </a>
+@@ -111,6 +125,7 @@ export function HeaderAd({ className = '' }: { className?: string }) {
+ export function TopBanner({ at }: { at: AdPosition }) {
+   const { ads, settings } = useControl()
+   const ad = ads.banner
++  useAdImpression(ad, settings.adsOn && ad.enabled && ad.position === at && Boolean(ad.image))
+   if (!settings.adsOn || !ad.enabled || ad.position !== at) return null
+ 
+   // An uploaded advert: up to 90 pixels tall and never wider than the page or larger than the image itself. With
+@@ -141,7 +156,7 @@ export function TopBanner({ at }: { at: AdPosition }) {
+             </span>
+           </a>
+         ) : ad.url ? (
+-          <a href={ad.url} target="_blank" rel="sponsored noopener noreferrer" className={`mx-auto block ${box ? '' : 'w-fit max-w-full'}`} style={box}>
++          <a href={ad.url} target="_blank" rel="sponsored noopener noreferrer" className={`mx-auto block ${box ? '' : 'w-fit max-w-full'}`} style={box} onClick={() => trackAdClick(ad.id)}>
+             {picture}
+             <span className="sr-only">(opens in a new tab)</span>
+           </a>
+diff --git a/src/lib/control.tsx b/src/lib/control.tsx
+index c414cd8..7b6a18b 100644
+--- a/src/lib/control.tsx
++++ b/src/lib/control.tsx
+@@ -212,6 +212,8 @@ export interface Ad {
+   /** Advertiser name, read out as the description of the image. */
+   name: string
+   url: string
++  /** Newsroom ad row id when the advert came from the CMS Ads control, so clicks can be attributed to CPC spend. */
++  id?: number
+ }
+ 
+ export const AD_IMAGE_MAX = 900_000
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index eb8a6ce..5a8050d 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -192,6 +192,7 @@ export function mapNewsroomAds(raw: unknown): Partial<Record<AdSlotId, Ad>> {
+     const target = adTarget(text(r.position, 24), text(r.slot, 24))
+     if (!target) continue
+     const ad: Ad = {
++      ...(typeof r.id === 'number' ? { id: r.id } : {}),
+       enabled: true,
+       position: target.position,
+       image,
+@@ -321,17 +322,22 @@ export async function loadNewsroom(): Promise<NewsroomDesk | null> {
+   }
+ }
+ 
+-/** Counted once per story per session, so the CMS's analytics sees real reads. */
+-const counted = new Set<string>()
+-
+-export function trackNewsroomView(item: string | undefined, path: string): void {
+-  const match = item ? /^my-cms(\d+)$/.exec(item) : null
+-  if (!match || counted.has(item as string)) return
+-  counted.add(item as string)
++/** One event in the CMS's analytics (newsroom_click_stats). Failures stay invisible to readers. */
++function trackNewsroomEvent(
++  kind: 'view' | 'page' | 'ad_impression' | 'ad_click',
++  opts: { articleId?: number; path?: string; adId?: number } = {},
++): void {
+   void fetch(`${REST}/rpc/newsroom_track`, {
+     method: 'POST',
+     headers: { 'Content-Type': 'application/json', apikey: ANON_KEY },
+-    body: JSON.stringify({ p_article_id: Number(match[1]), p_path: path, p_kind: 'view' }),
++    body: JSON.stringify({
++      p_article_id: opts.articleId ?? null,
++      p_path:
++        opts.path ??
++        (typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/'),
++      p_kind: kind,
++      p_ad_id: opts.adId ?? null,
++    }),
+     keepalive: true,
+     signal: AbortSignal.timeout ? AbortSignal.timeout(4_000) : undefined,
+   }).catch(() => {
+@@ -339,6 +345,30 @@ export function trackNewsroomView(item: string | undefined, path: string): void
+   })
+ }
+ 
++/** Counted once per story per session, so the CMS's analytics sees real reads. */
++const counted = new Set<string>()
++
++export function trackNewsroomView(item: string | undefined, path: string): void {
++  const match = item ? /^my-cms(\d+)$/.exec(item) : null
++  if (!match || counted.has(item as string)) return
++  counted.add(item as string)
++  trackNewsroomEvent('view', { articleId: Number(match[1]), path })
++}
++
++/** A reader opening a page of the news app — the CMS's "Page visits" card. */
++export function trackPageVisit(path?: string): void {
++  trackNewsroomEvent('page', path ? { path } : {})
++}
++
++/** An advert shown or clicked — the CMS's impressions, clicks and CPC spend. */
++export function trackAdImpression(adId?: number): void {
++  trackNewsroomEvent('ad_impression', adId ? { adId } : {})
++}
++
++export function trackAdClick(adId?: number): void {
++  trackNewsroomEvent('ad_click', adId ? { adId } : {})
++}
++
+ /** Outcome of a newsletter sign-up: stored, already on the list, or failed. */
+ export type SubscribeResult = 'ok' | 'already' | 'error'
+ 
+-- 
+2.39.5
+
