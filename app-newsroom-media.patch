@@ -1,0 +1,116 @@
+From 2a992d4ed273098f6ebb9e7129e6b0e96c8a78c0 Mon Sep 17 00:00:00 2001
+From: Agent <agent@local>
+Date: Tue, 15 Dec 2026 10:25:20 +0000
+Subject: [PATCH] Show newsroom audio, video and photos on story pages
+
+---
+ src/components/Media.tsx | 11 ++++++++++-
+ src/lib/feed/types.ts    |  2 ++
+ src/lib/newsroom.ts      | 34 +++++++++++++++++++++++++++++++++-
+ 3 files changed, 45 insertions(+), 2 deletions(-)
+
+diff --git a/src/components/Media.tsx b/src/components/Media.tsx
+index 9e9c019..04bb209 100644
+--- a/src/components/Media.tsx
++++ b/src/components/Media.tsx
+@@ -38,8 +38,17 @@ export function MediaFrame({ kind, url, label, compact = false }: FrameProps) {
+   return <audio src={url} controls preload="metadata" aria-label={label} className="w-full" />
+ }
+ 
+-/** The same, for a file already stored on this device. */
++/** The same, for a file already stored on this device — or one the newsroom
++ * serves itself, for attachments that never had a local copy. */
+ export function StoredFrame({ media, compact = false }: { media: MediaRef; compact?: boolean }) {
++  // Newsroom attachments carry their own URL; only reader files live on-device.
++  if (media.url) {
++    return <MediaFrame kind={media.kind} url={media.url} label={media.caption || FALLBACK_LABEL[media.kind]} compact={compact} />
++  }
++  return <DeviceFrame media={media} compact={compact} />
++}
++
++function DeviceFrame({ media, compact }: { media: MediaRef; compact?: boolean }) {
+   const stored = useStoredMedia(media.id)
+   if (stored.state === 'loading') {
+     return <div role="status" aria-label={`Loading ${NOUN[media.kind]}`} className="h-14 animate-pulse bg-line/70 motion-reduce:animate-none" />
+diff --git a/src/lib/feed/types.ts b/src/lib/feed/types.ts
+index 6dc87ad..5f41e30 100644
+--- a/src/lib/feed/types.ts
++++ b/src/lib/feed/types.ts
+@@ -121,6 +121,8 @@ export interface MediaRef {
+   /** Seconds, for video and audio, when the file says. */
+   duration?: number
+   caption?: string
++  /** A newsroom attachment arrives with its own URL — no on-device copy exists. */
++  url?: string
+ }
+ 
+ export type FeedApiEntry = { ok: true; items: NewsItem[]; fetchedAt: number } | { ok: false; error: string }
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index 5a8050d..e87427f 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -15,7 +15,7 @@
+  */
+ import type { Ad, AdSlotId, Article } from './control'
+ import { SECTION_BY_ID, isListingSection } from './feed/sources'
+-import type { SectionId } from './feed/types'
++import type { MediaRef, SectionId } from './feed/types'
+ 
+ /** Supabase project behind the newsroom (public endpoints only). */
+ const PROJECT = 'javkaoplhtexqslyphqe'
+@@ -119,6 +119,36 @@ function cleanLinks(media: unknown, extra: unknown): string[] {
+   return out
+ }
+ 
++/** Photos, video and audio the newsroom attaches to a story: the payload carries
++ * each one with its own URL, so the player needs no on-device copy. */
++function mapNewsroomMedia(raw: unknown): MediaRef[] {
++  if (!Array.isArray(raw)) return []
++  const out: MediaRef[] = []
++  for (const entry of raw) {
++    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
++    const item = entry as Record<string, unknown>
++    // YouTube clips ride as embeds; the story page shows those through links.
++    if (typeof item.youtube_id === 'string' && item.youtube_id) continue
++    const url = cleanUrl(item.url)
++    if (!url) continue
++    const kind =
++      item.kind === 'audio' ? 'audio' : item.kind === 'video' ? 'video' : item.kind === 'image' ? 'photo' : null
++    if (!kind) continue
++    const name = text(item.file_name, 120) || text(item.title, 120) || 'Attachment'
++    const caption = text(item.caption, 140) || text(item.title, 140)
++    out.push({
++      id: `nm-${out.length}`,
++      kind,
++      name,
++      type: typeof item.content_type === 'string' ? item.content_type : '',
++      size: typeof item.size === 'number' && Number.isFinite(item.size) ? item.size : 0,
++      ...(caption ? { caption } : {}),
++      url,
++    })
++  }
++  return out
++}
++
+ /**
+  * One published newsroom story in the shape the rest of the app lists and
+  * opens. The id keeps the `my-` prefix every reader-article carries, so the
+@@ -142,6 +172,7 @@ export function mapNewsroomArticle(raw: unknown, now = Date.now()): Article | nu
+   const createdAt = parseTime(r.created_at) ?? published ?? now
+   const image = absoluteImage(r.image_url)
+   const links = cleanLinks(r.media, r.links)
++  const media = mapNewsroomMedia(r.media)
+   const tags = cleanTags(r.tags)
+   const placement = typeof r.placement === 'string' ? r.placement : ''
+ 
+@@ -153,6 +184,7 @@ export function mapNewsroomArticle(raw: unknown, now = Date.now()): Article | nu
+     author: text(r.author_name, AUTHOR_MAX) || '180news Newsroom',
+     section: section as SectionId,
+     ...(image ? { image } : {}),
++    ...(media.length ? { media } : {}),
+     ...(links.length ? { links } : {}),
+     ...(tags.length ? { tags } : {}),
+     createdAt,
+-- 
+2.39.5
+
