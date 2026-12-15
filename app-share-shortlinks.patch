@@ -1,0 +1,121 @@
+From 175721b3dbbfd0ca0997c752932ede6e48b3264d Mon Sep 17 00:00:00 2001
+From: Agent <agent@local>
+Date: Tue, 15 Dec 2026 11:04:21 +0000
+Subject: [PATCH] Share stories from the app with short /s/ links
+
+---
+ src/lib/newsroom.ts | 23 +++++++++++++++++++++++
+ src/pages/Story.tsx | 29 +++++++++++++++++++++++------
+ 2 files changed, 46 insertions(+), 6 deletions(-)
+
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index f76674c..952e4b6 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -295,6 +295,29 @@ async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Pro
+   return res.json()
+ }
+ 
++/** Short /s/ link for sharing: mints (or reuses — the RPC is idempotent) a
++ * stable 6-character code through newsroom_short_mint, exactly like the public
++ * site's sharer. Whenever the newsroom is slow or unreachable the full story
++ * link comes back instead, so a share is never blocked by the shortener. */
++export async function shortArticleUrl(id: string, fallback: string): Promise<string> {
++  if (!id.startsWith('my-cms')) return fallback
++  try {
++    const code = await fetchJson(
++      `${REST}/rpc/newsroom_short_mint`,
++      {
++        method: 'POST',
++        headers: { 'Content-Type': 'application/json', apikey: ANON_KEY },
++        body: JSON.stringify({ p_article_id: id }),
++      },
++      6_000,
++    )
++    if (typeof code !== 'string' || !/^[A-Za-z0-9]{6}$/.test(code)) return fallback
++    return `https://www.180news.co.za/s/${code}`
++  } catch {
++    return fallback
++  }
++}
++
+ /** The full homepage payload: PostgREST with the anon key first, edge function second. */
+ async function fetchHomepage(): Promise<Record<string, unknown> | null> {
+   try {
+diff --git a/src/pages/Story.tsx b/src/pages/Story.tsx
+index 406ccfe..a8049b0 100644
+--- a/src/pages/Story.tsx
++++ b/src/pages/Story.tsx
+@@ -18,7 +18,7 @@ import type { NewsItem } from '../lib/feed/types'
+ import { fullDate, timeAgo } from '../lib/format'
+ import { isCurrent, sortListings } from '../lib/listings'
+ import { useNews } from '../lib/news/store'
+-import { fetchArticleComments, postArticleComment, trackNewsroomView, type ArticleComment } from '../lib/newsroom'
++import { fetchArticleComments, postArticleComment, shortArticleUrl, trackNewsroomView, type ArticleComment } from '../lib/newsroom'
+ import { useSaved } from '../lib/saved'
+ 
+ export default function Story() {
+@@ -233,8 +233,25 @@ function CommentsSection({ item }: { item: NewsItem }) {
+ function ShareRow({ item }: { item: NewsItem }) {
+   const [copied, setCopied] = useState(false)
+   const [copyFailed, setCopyFailed] = useState(false)
++  const [minted, setMinted] = useState<{ key: string; url: string } | null>(null)
+   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+ 
++  // Swap the full story link for the short /s/ code as soon as the newsroom
++  // mints one; the full link stays in place until then (and forever if the
++  // newsroom is unreachable) so sharing never waits on the shortener.
++  useEffect(() => {
++    if (!item.id.startsWith('my-cms')) return
++    const key = `${item.id}:${item.link}`
++    let alive = true
++    void shortArticleUrl(item.id, item.link).then((short) => {
++      if (alive) setMinted({ key, url: short })
++    })
++    return () => {
++      alive = false
++    }
++  }, [item.id, item.link])
++  const link = minted && minted.key === `${item.id}:${item.link}` ? minted.url : item.link
++
+   useEffect(() => {
+     if (!copied) return
+     const t = window.setTimeout(() => setCopied(false), 2200)
+@@ -243,7 +260,7 @@ function ShareRow({ item }: { item: NewsItem }) {
+ 
+   const copy = async () => {
+     try {
+-      await navigator.clipboard.writeText(item.link)
++      await navigator.clipboard.writeText(link)
+       setCopied(true)
+       setCopyFailed(false)
+     } catch {
+@@ -252,12 +269,12 @@ function ShareRow({ item }: { item: NewsItem }) {
+   }
+ 
+   const nativeShare = () => {
+-    navigator.share({ title: item.title, url: item.link }).catch(() => {
++    navigator.share({ title: item.title, url: link }).catch(() => {
+       /* share sheet dismissed */
+     })
+   }
+ 
+-  const url = encodeURIComponent(item.link)
++  const url = encodeURIComponent(link)
+   const text = encodeURIComponent(item.title)
+   const pill = 'inline-flex h-11 cursor-pointer items-center gap-2 rounded-full border border-line px-4 text-sm font-bold text-ink transition-colors hover:border-navy hover:text-navy'
+ 
+@@ -308,8 +325,8 @@ function ShareRow({ item }: { item: NewsItem }) {
+         {copyFailed ? (
+           <>
+             Your browser blocked copying. The link is{' '}
+-            <a href={item.link} target="_blank" rel="noopener noreferrer" className="break-all font-semibold text-navy underline">
+-              {item.link}
++            <a href={link} target="_blank" rel="noopener noreferrer" className="break-all font-semibold text-navy underline">
++              {link}
+             </a>
+           </>
+         ) : (
+-- 
+2.39.5
+
