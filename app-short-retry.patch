@@ -1,0 +1,202 @@
+From 279146f72ec2c46e994e18c11d3fe32593a672c0 Mon Sep 17 00:00:00 2001
+From: Agent <agent@arena.local>
+Date: Tue, 15 Dec 2026 00:09:21 +0000
+Subject: [PATCH] fix(short-link): retry the resolve call once before giving up
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+A cold database or a network blip left the lookup unanswered, and the
+handler's last resort is a silent 302 to the front page — readers clicking
+a short link landed on the homepage with no explanation. Two attempts at
+four seconds ride out the transient failure while staying inside the
+function budget; the answer branches (story, not-found page, home) are
+unchanged.
+---
+ api/short-link.js        | 39 +++++++++++++++++++----------------
+ api/short/[code].js      | 39 +++++++++++++++++++----------------
+ src/server/short-link.ts | 44 +++++++++++++++++++++++-----------------
+ 3 files changed, 67 insertions(+), 55 deletions(-)
+
+diff --git a/api/short-link.js b/api/short-link.js
+index 055bff2..ab29772 100644
+--- a/api/short-link.js
++++ b/api/short-link.js
+@@ -4,7 +4,8 @@ var REST = `https://${PROJECT}.supabase.co/rest/v1`;
+ var ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imphdmthb3BsaHRleHFzbHlwaHFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAxNTYwNTIsImV4cCI6MjEwNTczMjA1Mn0.hQohGkYy6f6UcYd8oNuaU29iRfxljrF0zDG5xqJSXEM";
+ var SITE = "https://www.180news.co.za";
+ var CODE_PATTERN = /^[A-Za-z0-9]{6}$/;
+-var RESOLVE_TIMEOUT_MS = 6e3;
++var RESOLVE_TIMEOUT_MS = 4e3;
++var RESOLVE_ATTEMPTS = 2;
+ function notFoundPage() {
+   return `<!doctype html>
+ <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+@@ -45,24 +46,26 @@ async function handler(req, res) {
+   }
+   let articleId = "";
+   let answered = false;
+-  try {
+-    const call = await fetch(`${REST}/rpc/newsroom_short_resolve`, {
+-      method: "POST",
+-      headers: {
+-        Accept: "application/json",
+-        "Content-Type": "application/json",
+-        apikey: ANON_KEY,
+-        Authorization: `Bearer ${ANON_KEY}`
+-      },
+-      body: JSON.stringify({ p_code: code }),
+-      signal: AbortSignal.timeout(RESOLVE_TIMEOUT_MS)
+-    });
+-    if (call.ok) {
+-      answered = true;
+-      const data = await call.json();
+-      if (typeof data === "string") articleId = data;
++  for (let attempt = 0; attempt < RESOLVE_ATTEMPTS && !answered; attempt += 1) {
++    try {
++      const call = await fetch(`${REST}/rpc/newsroom_short_resolve`, {
++        method: "POST",
++        headers: {
++          Accept: "application/json",
++          "Content-Type": "application/json",
++          apikey: ANON_KEY,
++          Authorization: `Bearer ${ANON_KEY}`
++        },
++        body: JSON.stringify({ p_code: code }),
++        signal: AbortSignal.timeout(RESOLVE_TIMEOUT_MS)
++      });
++      if (call.ok) {
++        answered = true;
++        const data = await call.json();
++        if (typeof data === "string") articleId = data;
++      }
++    } catch {
+     }
+-  } catch {
+   }
+   if (articleId && /^[A-Za-z0-9_-]{1,64}$/.test(articleId)) {
+     res.statusCode = 302;
+diff --git a/api/short/[code].js b/api/short/[code].js
+index 055bff2..ab29772 100644
+--- a/api/short/[code].js
++++ b/api/short/[code].js
+@@ -4,7 +4,8 @@ var REST = `https://${PROJECT}.supabase.co/rest/v1`;
+ var ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imphdmthb3BsaHRleHFzbHlwaHFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAxNTYwNTIsImV4cCI6MjEwNTczMjA1Mn0.hQohGkYy6f6UcYd8oNuaU29iRfxljrF0zDG5xqJSXEM";
+ var SITE = "https://www.180news.co.za";
+ var CODE_PATTERN = /^[A-Za-z0-9]{6}$/;
+-var RESOLVE_TIMEOUT_MS = 6e3;
++var RESOLVE_TIMEOUT_MS = 4e3;
++var RESOLVE_ATTEMPTS = 2;
+ function notFoundPage() {
+   return `<!doctype html>
+ <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+@@ -45,24 +46,26 @@ async function handler(req, res) {
+   }
+   let articleId = "";
+   let answered = false;
+-  try {
+-    const call = await fetch(`${REST}/rpc/newsroom_short_resolve`, {
+-      method: "POST",
+-      headers: {
+-        Accept: "application/json",
+-        "Content-Type": "application/json",
+-        apikey: ANON_KEY,
+-        Authorization: `Bearer ${ANON_KEY}`
+-      },
+-      body: JSON.stringify({ p_code: code }),
+-      signal: AbortSignal.timeout(RESOLVE_TIMEOUT_MS)
+-    });
+-    if (call.ok) {
+-      answered = true;
+-      const data = await call.json();
+-      if (typeof data === "string") articleId = data;
++  for (let attempt = 0; attempt < RESOLVE_ATTEMPTS && !answered; attempt += 1) {
++    try {
++      const call = await fetch(`${REST}/rpc/newsroom_short_resolve`, {
++        method: "POST",
++        headers: {
++          Accept: "application/json",
++          "Content-Type": "application/json",
++          apikey: ANON_KEY,
++          Authorization: `Bearer ${ANON_KEY}`
++        },
++        body: JSON.stringify({ p_code: code }),
++        signal: AbortSignal.timeout(RESOLVE_TIMEOUT_MS)
++      });
++      if (call.ok) {
++        answered = true;
++        const data = await call.json();
++        if (typeof data === "string") articleId = data;
++      }
++    } catch {
+     }
+-  } catch {
+   }
+   if (articleId && /^[A-Za-z0-9_-]{1,64}$/.test(articleId)) {
+     res.statusCode = 302;
+diff --git a/src/server/short-link.ts b/src/server/short-link.ts
+index 646104b..edf0431 100644
+--- a/src/server/short-link.ts
++++ b/src/server/short-link.ts
+@@ -18,7 +18,11 @@ const ANON_KEY =
+ 
+ const SITE = 'https://www.180news.co.za'
+ const CODE_PATTERN = /^[A-Za-z0-9]{6}$/
+-const RESOLVE_TIMEOUT_MS = 6_000
++// One retry rides out a cold database or a blip on the wire — the failure
++// mode that silently landed readers on the front page. Two attempts at four
++// seconds stay inside Vercel's function budget.
++const RESOLVE_TIMEOUT_MS = 4_000
++const RESOLVE_ATTEMPTS = 2
+ 
+ interface Req {
+   url?: string
+@@ -77,25 +81,27 @@ export default async function handler(req: Req, res: Res): Promise<void> {
+ 
+   let articleId = ''
+   let answered = false // the lookup reached the database and returned
+-  try {
+-    const call = await fetch(`${REST}/rpc/newsroom_short_resolve`, {
+-      method: 'POST',
+-      headers: {
+-        Accept: 'application/json',
+-        'Content-Type': 'application/json',
+-        apikey: ANON_KEY,
+-        Authorization: `Bearer ${ANON_KEY}`,
+-      },
+-      body: JSON.stringify({ p_code: code }),
+-      signal: AbortSignal.timeout(RESOLVE_TIMEOUT_MS),
+-    })
+-    if (call.ok) {
+-      answered = true
+-      const data: unknown = await call.json()
+-      if (typeof data === 'string') articleId = data
++  for (let attempt = 0; attempt < RESOLVE_ATTEMPTS && !answered; attempt += 1) {
++    try {
++      const call = await fetch(`${REST}/rpc/newsroom_short_resolve`, {
++        method: 'POST',
++        headers: {
++          Accept: 'application/json',
++          'Content-Type': 'application/json',
++          apikey: ANON_KEY,
++          Authorization: `Bearer ${ANON_KEY}`,
++        },
++        body: JSON.stringify({ p_code: code }),
++        signal: AbortSignal.timeout(RESOLVE_TIMEOUT_MS),
++      })
++      if (call.ok) {
++        answered = true
++        const data: unknown = await call.json()
++        if (typeof data === 'string') articleId = data
++      }
++    } catch {
++      /* upstream trouble: the loop retries, then we fall through */
+     }
+-  } catch {
+-    /* upstream trouble: fall through to the graceful redirect */
+   }
+ 
+   if (articleId && /^[A-Za-z0-9_-]{1,64}$/.test(articleId)) {
+-- 
+2.39.5
+
