@@ -1,0 +1,29 @@
+From 9e618cc7db81a07581939eb1944cc6901351d21a Mon Sep 17 00:00:00 2001
+From: Agent <dev@arena.local>
+Date: Tue, 15 Dec 2026 01:55:54 +0000
+Subject: [PATCH] fix(mail): open the reading pop-up fullscreen like the
+ new-mail dialog
+
+The reading window was still max-w-2xl (672px), so opening a message
+after the new-mail dialog's Read button kept showing a small window.
+Give it the same shell as the new-mail popup: 96vw x 92vh, max-w-7xl.
+---
+ src/pages/Mail.tsx | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/pages/Mail.tsx b/src/pages/Mail.tsx
+index 9aa649e..cfacf52 100644
+--- a/src/pages/Mail.tsx
++++ b/src/pages/Mail.tsx
+@@ -598,7 +598,7 @@ export default function MailPage() {
+           onClick={() => setSelectedId(null)}
+         >
+           <div
+-            className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-paper shadow-2xl"
++            className="flex max-h-[92vh] w-[96vw] max-w-7xl flex-col overflow-hidden rounded-xl bg-paper shadow-2xl"
+             onClick={(e) => e.stopPropagation()}
+           >
+             <div className="flex items-center gap-1 border-b border-line bg-wash px-3 py-2">
+-- 
+2.39.5
+
