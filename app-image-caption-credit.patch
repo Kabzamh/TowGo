@@ -1,0 +1,105 @@
+From 7fa36c94b979da2afcc3639a6e7e3408626214a0 Mon Sep 17 00:00:00 2001
+From: Agent <agent@local>
+Date: Wed, 16 Dec 2026 23:24:06 +0000
+Subject: [PATCH] Show the newsroom's photo caption and credit on story pages
+
+---
+ src/lib/control.tsx   |  5 +++++
+ src/lib/feed/types.ts |  3 +++
+ src/lib/newsroom.ts   |  6 ++++++
+ src/pages/Story.tsx   | 11 ++++++++++-
+ 4 files changed, 24 insertions(+), 1 deletion(-)
+
+diff --git a/src/lib/control.tsx b/src/lib/control.tsx
+index 7b6a18b..04c2b3c 100644
+--- a/src/lib/control.tsx
++++ b/src/lib/control.tsx
+@@ -58,6 +58,9 @@ export interface Article {
+   section: SectionId
+   /** Resized JPEG as a data URL. */
+   image?: string
++  /** Caption and credit for the hero image, when the newsroom supplied them. */
++  imageCaption?: string
++  imageCredit?: string
+   /** Extra photos, video and audio; the files themselves are in the media store. */
+   media?: MediaRef[]
+   /** YouTube and Facebook links, shown after the text. */
+@@ -478,6 +481,8 @@ export function articleToItem(article: Article): NewsItem {
+     link: `https://180news.co.za/story/${article.id}`,
+     summary,
+     ...(article.image ? { image: article.image } : {}),
++    ...(article.imageCaption ? { imageCaption: article.imageCaption } : {}),
++    ...(article.imageCredit ? { imageCredit: article.imageCredit } : {}),
+     ...(article.media?.length ? { media: article.media } : {}),
+     ...(article.links?.length ? { links: article.links } : {}),
+     ...(article.tags?.length ? { tags: article.tags } : {}),
+diff --git a/src/lib/feed/types.ts b/src/lib/feed/types.ts
+index a7644fb..531cc48 100644
+--- a/src/lib/feed/types.ts
++++ b/src/lib/feed/types.ts
+@@ -90,6 +90,9 @@ export interface NewsItem {
+   link: string
+   summary: string
+   image?: string
++  /** Caption and credit for the hero image, when the newsroom supplied them. */
++  imageCaption?: string
++  imageCredit?: string
+   author?: string
+   category?: string
+   /** Publication time in epoch milliseconds, or null when the feed gave none. */
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index 952e4b6..a2c1437 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -33,6 +33,8 @@ const EDGE_TIMEOUT_MS = 4_000
+ const MAX_ARTICLES = 60
+ 
+ const TITLE_MAX = 140
++const IMAGE_CAPTION_MAX = 200
++const IMAGE_CREDIT_MAX = 80
+ const SUMMARY_MAX = 300
+ const BODY_MAX = 20_000
+ const AUTHOR_MAX = 60
+@@ -174,6 +176,8 @@ export function mapNewsroomArticle(raw: unknown, now = Date.now()): Article | nu
+ 
+   const createdAt = parseTime(r.created_at) ?? published ?? now
+   const image = absoluteImage(r.image_url)
++  const imageCaption = text(r.image_caption, IMAGE_CAPTION_MAX)
++  const imageCredit = text(r.image_credit, IMAGE_CREDIT_MAX)
+   const links = cleanLinks(r.media, r.links)
+   const media = mapNewsroomMedia(r.media)
+   const tags = cleanTags(r.tags)
+@@ -187,6 +191,8 @@ export function mapNewsroomArticle(raw: unknown, now = Date.now()): Article | nu
+     author: text(r.author_name, AUTHOR_MAX) || '180news Newsroom',
+     section: section as SectionId,
+     ...(image ? { image } : {}),
++    ...(imageCaption ? { imageCaption } : {}),
++    ...(imageCredit ? { imageCredit } : {}),
+     ...(media.length ? { media } : {}),
+     ...(links.length ? { links } : {}),
+     ...(tags.length ? { tags } : {}),
+diff --git a/src/pages/Story.tsx b/src/pages/Story.tsx
+index a8049b0..9bd013c 100644
+--- a/src/pages/Story.tsx
++++ b/src/pages/Story.tsx
+@@ -599,7 +599,16 @@ function StoryView({ item, notice }: { item: NewsItem; notice?: string }) {
+           {item.image && (
+             <figure className="mt-6">
+               <StoryImage item={item} priority className="aspect-[16/9]" />
+-              <figcaption className="mt-2 text-[13px] text-muted">{item.body ? 'Picture supplied by the author' : `Image supplied by ${source}`}</figcaption>
++              <figcaption className="mt-2 text-[13px] text-muted">
++                {item.imageCaption || item.imageCredit ? (
++                  <>
++                    {item.imageCaption}
++                    {item.imageCredit ? ` · ${item.imageCredit}` : ''}
++                  </>
++                ) : (
++                  item.body ? 'Picture supplied by the author' : `Image supplied by ${source}`
++                )}
++              </figcaption>
+             </figure>
+           )}
+ 
+-- 
+2.39.5
+
