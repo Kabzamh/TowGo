@@ -1,0 +1,47 @@
+From 70829ba3972263d3f44628830f831de5b9461308 Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 01:31:58 +0000
+Subject: [PATCH] CMS Reports: Audience report with visits and article reads by
+ area, age group, gender
+
+---
+ src/pages/Reports.tsx | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/src/pages/Reports.tsx b/src/pages/Reports.tsx
+index 56a6e75..5550aa5 100644
+--- a/src/pages/Reports.tsx
++++ b/src/pages/Reports.tsx
+@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
+ import { Button, Card, CardHead, ErrorBox, Input, PageHeader, Select, Spinner, Toast, fmtDate, fmtNum } from '../components/ui';
+ import { api, errMsg } from '../lib/api';
+ 
+-type ReportType = 'activity' | 'audit' | 'analytics' | 'ads' | 'subscribers';
++type ReportType = 'activity' | 'audit' | 'analytics' | 'ads' | 'subscribers' | 'audience';
+ 
+ interface ReportResult {
+   ok?: boolean;
+@@ -23,6 +23,7 @@ const TYPES: Array<{ id: ReportType; label: string; note: string }> = [
+   { id: 'analytics', label: 'Analytics events', note: 'Reads, visits and ad events as they were recorded' },
+   { id: 'ads', label: 'Ad performance', note: 'Impressions, clicks and click-through rate' },
+   { id: 'subscribers', label: 'Subscribers', note: 'Newsletter sign-ups and their sections' },
++  { id: 'audience', label: 'Audience', note: 'Visits and article reads by area, age group and gender' },
+ ];
+ 
+ const PERIODS = [
+@@ -58,6 +59,12 @@ const COLUMNS: Record<ReportType, Array<{ key: string; label: string }>> = {
+     { key: 'article_id', label: 'Story' },
+     { key: 'path', label: 'Path' },
+   ],
++  audience: [
++    { key: 'breakdown', label: 'Breakdown' },
++    { key: 'value', label: 'Value' },
++    { key: 'visits', label: 'Visits' },
++    { key: 'article_reads', label: 'Article reads' },
++  ],
+   subscribers: [
+     { key: 'created_at', label: 'Joined' },
+     { key: 'email', label: 'Email' },
+-- 
+2.39.5
+

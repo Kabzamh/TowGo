@@ -1,0 +1,343 @@
+From 730c717ef73f7a5355a5345858b7f915782a24c9 Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 01:31:58 +0000
+Subject: [PATCH] Anonymous visitor demographics: attach visitor id to
+ analytics events, prompt once for area/age/gender
+
+---
+ src/App.tsx                           |   2 +
+ src/components/DemographicsPrompt.tsx | 156 ++++++++++++++++++++++++++
+ src/lib/demographics.ts               |  45 ++++++++
+ src/lib/newsroom.ts                   |  63 +++++++++++
+ 4 files changed, 266 insertions(+)
+ create mode 100644 src/components/DemographicsPrompt.tsx
+ create mode 100644 src/lib/demographics.ts
+
+diff --git a/src/App.tsx b/src/App.tsx
+index 591ae7b..92c5a61 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType
+ import { AdminGate } from './components/AdminGate'
+ import { BottomTabs, Footer, NewStoriesPill } from './components/Chrome'
+ import { FestiveRibbon } from './components/Christmas'
++import { DemographicsPrompt } from './components/DemographicsPrompt'
+ import { Header } from './components/Header'
+ import { AuthProvider } from './lib/auth'
+ import { ControlProvider } from './lib/control'
+@@ -89,6 +90,7 @@ function Shell() {
+       </main>
+       <Footer />
+       <BottomTabs />
++      <DemographicsPrompt />
+     </div>
+   )
+ }
+diff --git a/src/components/DemographicsPrompt.tsx b/src/components/DemographicsPrompt.tsx
+new file mode 100644
+index 0000000..f9327f6
+--- /dev/null
++++ b/src/components/DemographicsPrompt.tsx
+@@ -0,0 +1,156 @@
++import { useEffect, useState, type FormEvent } from 'react'
++import {
++  AREAS,
++  AGE_GROUPS,
++  GENDERS,
++  demographicsDone,
++  markDemographicsDone,
++} from '../lib/demographics'
++import { getVisitorId, saveVisitorDemographics } from '../lib/newsroom'
++
++/**
++ * First-visit, fully optional demographics ask (area, age group, gender).
++ * Appears once — answering or dismissing sets the done flag — floats above
++ * the page without blocking browsing, and never interrupts a reader who
++ * ignores it (the close button and "No thanks" both just set the flag).
++ */
++export function DemographicsPrompt() {
++  const [open, setOpen] = useState(false)
++  const [area, setArea] = useState('')
++  const [ageGroup, setAgeGroup] = useState('')
++  const [gender, setGender] = useState('')
++  const [busy, setBusy] = useState(false)
++  const [saved, setSaved] = useState(false)
++
++  useEffect(() => {
++    if (demographicsDone()) return
++    getVisitorId()
++    const timer = window.setTimeout(() => setOpen(true), 1500)
++    return () => window.clearTimeout(timer)
++  }, [])
++
++  function dismiss() {
++    markDemographicsDone()
++    setOpen(false)
++  }
++
++  async function submit(event: FormEvent) {
++    event.preventDefault()
++    if (busy || !area || !ageGroup || !gender) return
++    setBusy(true)
++    const ok = await saveVisitorDemographics({ area, ageGroup, gender })
++    setBusy(false)
++    if (ok) {
++      markDemographicsDone()
++      setSaved(true)
++      window.setTimeout(() => setOpen(false), 1600)
++    } else {
++      // Offline or blocked: close without the done flag so we can ask again later.
++      setOpen(false)
++    }
++  }
++
++  if (!open) return null
++
++  return (
++    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-3 sm:pb-4">
++      <form
++        onSubmit={submit}
++        role="dialog"
++        aria-label="Tell us where you read from"
++        className="pointer-events-auto w-full max-w-3xl rounded-xl border border-line bg-paper/95 p-4 shadow-[0_-8px_30px_rgba(15,23,42,0.18)] backdrop-blur"
++      >
++        <div className="flex items-start justify-between gap-3">
++          <div className="min-w-0">
++            <p className="font-serif text-base font-bold text-ink">Tell us where you read from</p>
++            <p className="mt-0.5 text-xs leading-relaxed text-muted">
++              Optional and anonymous — no name, no email. Your answers only shape the Audience report: how many
++              visits and article reads come from each area, age group and gender.
++            </p>
++          </div>
++          <button
++            type="button"
++            onClick={dismiss}
++            aria-label="Dismiss demographics prompt"
++            className="shrink-0 rounded-lg px-2 py-1 text-lg leading-none text-muted hover:bg-ink/10 hover:text-ink"
++          >
++            ✕
++          </button>
++        </div>
++
++        {saved ? (
++          <p className="mt-3 text-sm font-bold text-brand">Thanks — noted.</p>
++        ) : (
++          <>
++            <div className="mt-3 grid gap-2 sm:grid-cols-3">
++              <label className="text-xs font-bold uppercase tracking-wide text-muted">
++                Area
++                <select
++                  value={area}
++                  onChange={(e) => setArea(e.target.value)}
++                  required
++                  className="mt-1 h-11 w-full rounded-lg border border-ink/35 bg-white px-3 text-[15px] text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/30"
++                >
++                  <option value="">Choose…</option>
++                  {AREAS.map((a) => (
++                    <option key={a} value={a}>
++                      {a}
++                    </option>
++                  ))}
++                </select>
++              </label>
++              <label className="text-xs font-bold uppercase tracking-wide text-muted">
++                Age group
++                <select
++                  value={ageGroup}
++                  onChange={(e) => setAgeGroup(e.target.value)}
++                  required
++                  className="mt-1 h-11 w-full rounded-lg border border-ink/35 bg-white px-3 text-[15px] text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/30"
++                >
++                  <option value="">Choose…</option>
++                  {AGE_GROUPS.map((a) => (
++                    <option key={a} value={a}>
++                      {a}
++                    </option>
++                  ))}
++                </select>
++              </label>
++              <label className="text-xs font-bold uppercase tracking-wide text-muted">
++                Gender
++                <select
++                  value={gender}
++                  onChange={(e) => setGender(e.target.value)}
++                  required
++                  className="mt-1 h-11 w-full rounded-lg border border-ink/35 bg-white px-3 text-[15px] text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/30"
++                >
++                  <option value="">Choose…</option>
++                  {GENDERS.map((g) => (
++                    <option key={g} value={g}>
++                      {g}
++                    </option>
++                  ))}
++                </select>
++              </label>
++            </div>
++            <div className="mt-3 flex items-center justify-end gap-2">
++              <button
++                type="button"
++                onClick={dismiss}
++                className="rounded-lg px-3 py-2 text-sm font-bold text-muted hover:text-ink"
++              >
++                No thanks
++              </button>
++              <button
++                type="submit"
++                disabled={busy || !area || !ageGroup || !gender}
++                className="rounded-lg bg-brand px-5 py-2 text-sm font-bold text-white transition-colors hover:bg-brand-strong disabled:cursor-progress disabled:opacity-70"
++              >
++                {busy ? 'Saving…' : 'Save'}
++              </button>
++            </div>
++          </>
++        )}
++      </form>
++    </div>
++  )
++}
+diff --git a/src/lib/demographics.ts b/src/lib/demographics.ts
+new file mode 100644
+index 0000000..3b3300d
+--- /dev/null
++++ b/src/lib/demographics.ts
+@@ -0,0 +1,45 @@
++// Anonymous visitor demographics (area, age group, gender) for the CMS
++// "Audience" report.
++//
++// The random per-device visitor id lives in newsroom.ts (getVisitorId) and
++// rides along with every analytics event; answering the first-visit prompt
++// upserts these answers against that id (saveVisitorDemographics, also in
++// newsroom.ts next to the other public REST writes). The option lists mirror
++// NewsletterSignup exactly so stored values always match the report's
++// breakdown buckets.
++
++export const AREAS = [
++  'Gauteng',
++  'Western Cape',
++  'KwaZulu-Natal',
++  'Eastern Cape',
++  'Free State',
++  'Limpopo',
++  'Mpumalanga',
++  'North West',
++  'Northern Cape',
++  'Outside South Africa',
++]
++export const AGE_GROUPS = ['Under 18', '18–24', '25–34', '35–44', '45–54', '55–64', '65+', 'Prefer not to say']
++export const GENDERS = ['Female', 'Male', 'Non-binary', 'Prefer not to say']
++
++const DONE_KEY = 'tg_demographics_done'
++
++export type Demographics = { area: string; ageGroup: string; gender: string }
++
++/** True once the reader has answered or dismissed the prompt (never shown again). */
++export function demographicsDone(): boolean {
++  try {
++    return localStorage.getItem(DONE_KEY) === '1'
++  } catch {
++    return true
++  }
++}
++
++export function markDemographicsDone(): void {
++  try {
++    localStorage.setItem(DONE_KEY, '1')
++  } catch {
++    /* ignore */
++  }
++}
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index 93ed23e..83f1397 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -387,10 +387,35 @@ export async function loadNewsroom(): Promise<NewsroomDesk | null> {
+ }
+ 
+ /** One event in the CMS's analytics (newsroom_click_stats). Failures stay invisible to readers. */
++const VISITOR_KEY = 'tg_visitor_id'
++
++/**
++ * Stable per-device anonymous id for analytics (and, once answered, the
++ * reader's demographics row). '' when storage is unavailable — events then
++ * send p_visitor_id null and land in the report's "Not shared" bucket.
++ */
++export function getVisitorId(): string {
++  if (typeof localStorage === 'undefined') return ''
++  try {
++    let id = localStorage.getItem(VISITOR_KEY)
++    if (!id) {
++      id = `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
++      localStorage.setItem(VISITOR_KEY, id)
++    }
++    return id
++  } catch {
++    return ''
++  }
++}
++
+ function trackNewsroomEvent(
+   kind: 'view' | 'page' | 'ad_impression' | 'ad_click',
+   opts: { articleId?: number; path?: string; adId?: number } = {},
+ ): void {
++  // Anonymous visitor id (localStorage) ties this event to the reader's
++  // optional demographics so the CMS Audience report can break visits and
++  // article reads down by area, age group and gender.
++  const visitorId = getVisitorId()
+   void fetch(`${REST}/rpc/newsroom_track`, {
+     method: 'POST',
+     headers: { 'Content-Type': 'application/json', apikey: ANON_KEY },
+@@ -401,6 +426,7 @@ function trackNewsroomEvent(
+         (typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/'),
+       p_kind: kind,
+       p_ad_id: opts.adId ?? null,
++      p_visitor_id: visitorId || null,
+     }),
+     keepalive: true,
+     signal: AbortSignal.timeout ? AbortSignal.timeout(4_000) : undefined,
+@@ -479,6 +505,43 @@ export async function subscribeNewsletter(
+   }
+ }
+ 
++/**
++ * Store the reader's optional demographics (area, age group, gender) against
++ * their anonymous visitor id so the CMS Audience report can break visits and
++ * article reads down by who said what. Public upsert via RLS; a repeat save
++ * merges into the existing row. Returns false when storage is unavailable.
++ */
++export async function saveVisitorDemographics(d: {
++  area: string
++  ageGroup: string
++  gender: string
++}): Promise<boolean> {
++  const visitorId = getVisitorId()
++  if (!visitorId) return false
++  try {
++    const res = await fetch(`${REST}/newsroom_visitors?on_conflict=visitor_id`, {
++      method: 'POST',
++      headers: {
++        Accept: 'application/json',
++        'Content-Type': 'application/json',
++        apikey: ANON_KEY,
++        Authorization: `Bearer ${ANON_KEY}`,
++        Prefer: 'return=minimal,resolution=merge-duplicates',
++      },
++      body: JSON.stringify({
++        visitor_id: visitorId,
++        area: d.area,
++        age_group: d.ageGroup,
++        gender: d.gender,
++      }),
++      signal: timeoutSignal(REST_TIMEOUT_MS),
++    })
++    return res.ok
++  } catch {
++    return false
++  }
++}
++
+ 
+ /** A reader's comment as the newsroom serves it for a story page. */
+ export interface ArticleComment {
+-- 
+2.39.5
+
