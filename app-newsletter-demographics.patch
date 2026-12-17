@@ -1,0 +1,150 @@
+From 1d0c0b44aca0a55af6641a544957f4620ef083ef Mon Sep 17 00:00:00 2001
+From: Agent <agent@local>
+Date: Thu, 17 Dec 2026 00:57:41 +0000
+Subject: [PATCH] Newsletter sign-up collects area, age group and gender
+
+---
+ src/components/NewsletterSignup.tsx | 75 ++++++++++++++++++++++++++++-
+ src/lib/newsroom.ts                 | 13 ++++-
+ 2 files changed, 85 insertions(+), 3 deletions(-)
+
+diff --git a/src/components/NewsletterSignup.tsx b/src/components/NewsletterSignup.tsx
+index f2d1d9a..729013c 100644
+--- a/src/components/NewsletterSignup.tsx
++++ b/src/components/NewsletterSignup.tsx
+@@ -10,10 +10,29 @@ import { subscribeNewsletter } from '../lib/newsroom'
+ 
+ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+ 
++/** Demographics the newsroom asks for at sign-up — all optional. */
++const AREAS = [
++  'Gauteng',
++  'Western Cape',
++  'KwaZulu-Natal',
++  'Eastern Cape',
++  'Free State',
++  'Limpopo',
++  'Mpumalanga',
++  'North West',
++  'Northern Cape',
++  'Outside South Africa',
++]
++const AGE_GROUPS = ['Under 18', '18–24', '25–34', '35–44', '45–54', '55–64', '65+', 'Prefer not to say']
++const GENDERS = ['Female', 'Male', 'Non-binary', 'Prefer not to say']
++
+ type Status = 'idle' | 'busy' | 'done' | 'already' | 'invalid' | 'error'
+ 
+ export function NewsletterSignup() {
+   const [email, setEmail] = useState('')
++  const [area, setArea] = useState('')
++  const [ageGroup, setAgeGroup] = useState('')
++  const [gender, setGender] = useState('')
+   const [trap, setTrap] = useState('')
+   const [status, setStatus] = useState<Status>('idle')
+ 
+@@ -31,9 +50,12 @@ export function NewsletterSignup() {
+       return
+     }
+     setStatus('busy')
+-    const result = await subscribeNewsletter(value)
++    const result = await subscribeNewsletter(value, { area, ageGroup, gender })
+     if (result === 'ok') {
+       setEmail('')
++      setArea('')
++      setAgeGroup('')
++      setGender('')
+       setStatus('done')
+     } else {
+       setStatus(result)
+@@ -100,6 +122,57 @@ export function NewsletterSignup() {
+         >
+           {status === 'busy' ? 'Joining…' : 'Subscribe'}
+         </button>
++        <label className="sr-only" htmlFor="newsletter-area">
++          Area
++        </label>
++        <select
++          id="newsletter-area"
++          value={area}
++          onChange={(e) => setArea(e.target.value)}
++          aria-label="Area (optional)"
++          className="h-11 min-w-0 flex-1 rounded-lg border border-white/30 bg-white px-3 text-[15px] text-ink outline-none focus:border-brand focus:ring-2 focus:ring-white/40 md:flex-none"
++        >
++          <option value="">Area (optional)</option>
++          {AREAS.map((a) => (
++            <option key={a} value={a}>
++              {a}
++            </option>
++          ))}
++        </select>
++        <label className="sr-only" htmlFor="newsletter-age">
++          Age group
++        </label>
++        <select
++          id="newsletter-age"
++          value={ageGroup}
++          onChange={(e) => setAgeGroup(e.target.value)}
++          aria-label="Age group (optional)"
++          className="h-11 min-w-0 flex-1 rounded-lg border border-white/30 bg-white px-3 text-[15px] text-ink outline-none focus:border-brand focus:ring-2 focus:ring-white/40 md:flex-none"
++        >
++          <option value="">Age group (optional)</option>
++          {AGE_GROUPS.map((a) => (
++            <option key={a} value={a}>
++              {a}
++            </option>
++          ))}
++        </select>
++        <label className="sr-only" htmlFor="newsletter-gender">
++          Gender
++        </label>
++        <select
++          id="newsletter-gender"
++          value={gender}
++          onChange={(e) => setGender(e.target.value)}
++          aria-label="Gender (optional)"
++          className="h-11 min-w-0 flex-1 rounded-lg border border-white/30 bg-white px-3 text-[15px] text-ink outline-none focus:border-brand focus:ring-2 focus:ring-white/40 md:flex-none"
++        >
++          <option value="">Gender (optional)</option>
++          {GENDERS.map((g) => (
++            <option key={g} value={g}>
++              {g}
++            </option>
++          ))}
++        </select>
+         {status === 'invalid' && (
+           <p role="alert" className="w-full text-sm font-bold text-white">
+             Enter a valid email address.
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index a2c1437..93ed23e 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -448,7 +448,10 @@ export const NEWSROOM_API_HREF = `${REST}/rpc/newsroom_public_homepage?apikey=${
+  * (RLS) and carries a unique index on email, so a repeat address comes back
+  * as a 409 and is reported as `already` instead of a duplicate row.
+  */
+-export async function subscribeNewsletter(email: string): Promise<SubscribeResult> {
++export async function subscribeNewsletter(
++  email: string,
++  demographics?: { area?: string; ageGroup?: string; gender?: string },
++): Promise<SubscribeResult> {
+   try {
+     const res = await fetch(`${REST}/newsroom_subscriptions`, {
+       method: 'POST',
+@@ -459,7 +462,13 @@ export async function subscribeNewsletter(email: string): Promise<SubscribeResul
+         Authorization: `Bearer ${ANON_KEY}`,
+         Prefer: 'return=minimal',
+       },
+-      body: JSON.stringify({ email: email.trim().toLowerCase(), source: 'www' }),
++      body: JSON.stringify({
++        email: email.trim().toLowerCase(),
++        source: 'www',
++        ...(demographics?.area ? { area: demographics.area } : {}),
++        ...(demographics?.ageGroup ? { age_group: demographics.ageGroup } : {}),
++        ...(demographics?.gender ? { gender: demographics.gender } : {}),
++      }),
+       signal: timeoutSignal(REST_TIMEOUT_MS),
+     })
+     if (res.ok) return 'ok'
+-- 
+2.39.5
+
