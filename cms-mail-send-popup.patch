@@ -1,0 +1,521 @@
+From 7090a8fc7142149f5543988e2c3e7f999c7fe751 Mon Sep 17 00:00:00 2001
+From: Agent <agent@local>
+Date: Thu, 17 Dec 2026 00:11:22 +0000
+Subject: [PATCH] Mail: large compose window, SMTP delivery, restored mail-sync
+ proxy
+
+---
+ api/mail-send.js   | 106 +++++++++++++++++++++++++++++++++++++++++++++
+ api/mail-sync.js   |  53 +++++++++++++++++++++++
+ package-lock.json  |  76 +++++---------------------------
+ package.json       |   1 +
+ src/pages/Mail.tsx |  35 +++++++++++++--
+ 5 files changed, 201 insertions(+), 70 deletions(-)
+ create mode 100644 api/mail-send.js
+ create mode 100644 api/mail-sync.js
+
+diff --git a/api/mail-send.js b/api/mail-send.js
+new file mode 100644
+index 0000000..12d0ae3
+--- /dev/null
++++ b/api/mail-send.js
+@@ -0,0 +1,106 @@
++/**
++ * Outbound mail delivery. The desk's Send button saves the message first
++ * (newsroom_mail_save — the Sent folder), then calls this endpoint to put
++ * the same message on the wire over SMTP (smtp.180news.co.za:465).
++ *
++ * Auth: the caller's Supabase session token is verified against /auth/v1/user
++ * and then used to call newsroom_mail_send_config, which only answers for
++ * signed-in staff and never exposes mailbox passwords to the browser.
++ */
++import nodemailer from 'nodemailer';
++
++const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://javkaoplhtexqslyphqe.supabase.co').replace(/\/+$/, '');
++const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
++const PUBLIC_KEY =
++  process.env.SUPABASE_PUBLIC_KEY ||
++  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imphdmthb3BsaHRleHFzbHlwaHFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAxNTYwNTIsImV4cCI6MjEwNTczMjA1Mn0.hQohGkYy6f6UcYd8oNuaU29iRfxljrF0zDG5xqJSXEM';
++
++const CORS = {
++  'Content-Type': 'application/json; charset=utf-8',
++  'Access-Control-Allow-Origin': '*',
++  'Access-Control-Allow-Methods': 'POST, OPTIONS',
++  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
++  'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
++};
++
++const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
++
++function json(data, status = 200) {
++  return new Response(JSON.stringify(data), { status, headers: CORS });
++}
++
++async function verifyUser(token) {
++  try {
++    const resp = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
++      headers: { Authorization: `Bearer ${token}`, apikey: SERVICE_ROLE_KEY || PUBLIC_KEY },
++    });
++    if (!resp.ok) return null;
++    const user = await resp.json().catch(() => null);
++    return user && user.id ? user : null;
++  } catch {
++    return null;
++  }
++}
++
++export default async function handler(req) {
++  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
++  if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
++
++  try {
++    const auth = req.headers.get('Authorization') || '';
++    const token = auth.replace(/^Bearer\s+/i, '').trim();
++    if (!token) return json({ error: 'Not signed in.' }, 401);
++    const user = await verifyUser(token);
++    if (!user) return json({ error: 'Not signed in.' }, 401);
++
++    const body = (await req.json().catch(() => null)) || {};
++    const to = String(body.to || '')
++      .split(',')
++      .map((s) => s.trim())
++      .filter(Boolean);
++    const cc = String(body.cc || '')
++      .split(',')
++      .map((s) => s.trim())
++      .filter(Boolean);
++    const subject = String(body.subject || '').slice(0, 990);
++    const text = String(body.body || '').slice(0, 100_000);
++    if (!to.length) return json({ error: 'No recipient.' }, 400);
++    for (const addr of [...to, ...cc]) {
++      if (!EMAIL_RE.test(addr)) return json({ error: `Invalid address: ${addr}` }, 400);
++    }
++
++    // The sending mailbox: staff-only RPC, called with the caller's own token.
++    const cfgResp = await fetch(`${SUPABASE_URL}/rest/v1/rpc/newsroom_mail_send_config`, {
++      method: 'POST',
++      headers: { 'Content-Type': 'application/json', apikey: SERVICE_ROLE_KEY || PUBLIC_KEY, Authorization: `Bearer ${token}` },
++      body: '{}',
++    });
++    const cfg = await cfgResp.json().catch(() => null);
++    if (!cfgResp.ok || !cfg || !cfg.password) {
++      const msg = (cfg && (cfg.message || cfg.error)) || 'The sending mailbox is not configured.';
++      return json({ error: msg }, 502);
++    }
++
++    const transport = nodemailer.createTransport({
++      host: cfg.host || 'smtp.180news.co.za',
++      port: Number(cfg.port) || 465,
++      secure: true,
++      auth: { user: cfg.email, pass: cfg.password },
++      connectionTimeout: 15_000,
++      greetingTimeout: 10_000,
++      socketTimeout: 30_000,
++    });
++    const senderName = String(cfg.sender_name || '180news Newsroom').replace(/["\\]/g, '');
++    const info = await transport.sendMail({
++      from: `"${senderName}" <${cfg.email}>`,
++      replyTo: cfg.sender_email && EMAIL_RE.test(cfg.sender_email) ? cfg.sender_email : undefined,
++      to: to.join(', '),
++      cc: cc.length ? cc.join(', ') : undefined,
++      subject: subject || '(no subject)',
++      text,
++    });
++    return json({ ok: true, id: info.messageId || null });
++  } catch (e) {
++    return json({ error: (e && e.message) || String(e) }, 500);
++  }
++}
+diff --git a/api/mail-sync.js b/api/mail-sync.js
+new file mode 100644
+index 0000000..cc5a4de
+--- /dev/null
++++ b/api/mail-sync.js
+@@ -0,0 +1,53 @@
++/**
++ * Mail sync proxy: forwards the browser's sync request to the Supabase
++ * mail-sync edge function server-side via HTTP fetch, bypassing CORS.
++ * The edge function does the IMAP sync via Deno TCP sockets.
++ *
++ * Restored from git history (deleted 2026-12-12) with two resilience
++ * fallbacks: a built-in project URL and the public anon key, so the proxy
++ * still forwards a signed-in staff token even when no Vercel env is set.
++ */
++const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://javkaoplhtexqslyphqe.supabase.co').replace(/\/+$/, '');
++const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
++/** Public credential by design (same key the desk's browser code uses). */
++const PUBLIC_KEY =
++  process.env.SUPABASE_PUBLIC_KEY ||
++  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imphdmthb3BsaHRleHFzbHlwaHFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAxNTYwNTIsImV4cCI6MjEwNTczMjA1Mn0.hQohGkYy6f6UcYd8oNuaU29iRfxljrF0zDG5xqJSXEM';
++
++const CORS = {
++  'Content-Type': 'application/json; charset=utf-8',
++  'Access-Control-Allow-Origin': '*',
++  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
++  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
++  'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
++};
++
++export default async function handler(req) {
++  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
++
++  try {
++    const auth = req.headers.get('Authorization');
++    const token = auth ? auth.replace('Bearer ', '') : '';
++
++    const resp = await fetch(`${SUPABASE_URL}/functions/v1/mail-sync`, {
++      method: 'POST',
++      headers: {
++        'Content-Type': 'application/json',
++        Authorization: `Bearer ${token || SERVICE_ROLE_KEY || PUBLIC_KEY}`,
++        apikey: SERVICE_ROLE_KEY || PUBLIC_KEY,
++      },
++      body: JSON.stringify({}),
++    });
++
++    const data = await resp.json().catch(() => ({}));
++    return new Response(JSON.stringify(data), {
++      status: resp.status,
++      headers: CORS,
++    });
++  } catch (e) {
++    return new Response(JSON.stringify({ ok: false, error: e.message || String(e) }), {
++      status: 500,
++      headers: CORS,
++    });
++  }
++}
+diff --git a/package-lock.json b/package-lock.json
+index d4c2b78..900b9d5 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -13,6 +13,7 @@
+         "framer-motion": "^12.35.0",
+         "jspdf": "^4.2.1",
+         "lucide-react": "^0.577.0",
++        "nodemailer": "^10.6.7",
+         "react": "^19.2.0",
+         "react-dom": "^19.2.0",
+         "react-router-dom": "^7.13.1",
+@@ -1015,9 +1016,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1119,9 +1117,6 @@
+       "cpu": [
+         "arm"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1135,9 +1130,6 @@
+       "cpu": [
+         "arm"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1151,9 +1143,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1167,9 +1156,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1183,9 +1169,6 @@
+       "cpu": [
+         "loong64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1199,9 +1182,6 @@
+       "cpu": [
+         "loong64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1215,9 +1195,6 @@
+       "cpu": [
+         "ppc64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1231,9 +1208,6 @@
+       "cpu": [
+         "ppc64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1247,9 +1221,6 @@
+       "cpu": [
+         "riscv64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1263,9 +1234,6 @@
+       "cpu": [
+         "riscv64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1279,9 +1247,6 @@
+       "cpu": [
+         "s390x"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1295,9 +1260,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1311,9 +1273,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1603,9 +1562,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1622,9 +1578,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1641,9 +1594,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1660,9 +1610,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -3373,9 +3320,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -3396,9 +3340,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -3419,9 +3360,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -3442,9 +3380,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -3619,6 +3554,15 @@
+         "node": ">=18"
+       }
+     },
++    "node_modules/nodemailer": {
++      "version": "10.6.7",
++      "resolved": "https://registry.npmjs.org/nodemailer/-/nodemailer-10.6.7.tgz",
++      "integrity": "sha512-oM3qCUHeOdWD7Y88IymeI/zl33dbg585hKl49e1inGhb5Z9fSOGSdrXXTCkbw6389t6Dhwf369nyF1z2tGnvLQ==",
++      "license": "MIT-0",
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
+     "node_modules/optionator": {
+       "version": "0.9.4",
+       "resolved": "https://registry.npmjs.org/optionator/-/optionator-0.9.4.tgz",
+diff --git a/package.json b/package.json
+index bf41382..4b7205a 100644
+--- a/package.json
++++ b/package.json
+@@ -16,6 +16,7 @@
+     "framer-motion": "^12.35.0",
+     "jspdf": "^4.2.1",
+     "lucide-react": "^0.577.0",
++    "nodemailer": "^10.6.7",
+     "react": "^19.2.0",
+     "react-dom": "^19.2.0",
+     "react-router-dom": "^7.13.1",
+diff --git a/src/pages/Mail.tsx b/src/pages/Mail.tsx
+index cfacf52..274fed4 100644
+--- a/src/pages/Mail.tsx
++++ b/src/pages/Mail.tsx
+@@ -6,6 +6,7 @@ import {
+ } from 'lucide-react';
+ import { useApi } from '../hooks/useApi';
+ import { api, ApiError, errMsg } from '../lib/api';
++import supabase from '../lib/supabase';
+ import { useDebounced } from '../hooks/useLoad';
+ import { useSearchParams } from 'react-router-dom';
+ import {
+@@ -214,7 +215,21 @@ export default function MailPage() {
+     setFields({});
+     try {
+       await api('/api/mail', { method: 'POST', body: { to_email: toEmail, subject, body, draft_id: draftId } });
+-      flash('Message sent.');
++      // Saved to Sent — now put it on the wire; a delivery failure is said out loud.
++      let deliveryError: string | null = null;
++      try {
++        const token = (await supabase.auth.getSession()).data.session?.access_token ?? null;
++        const resp = await fetch('/api/mail-send', {
++          method: 'POST',
++          headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
++          body: JSON.stringify({ to: toEmail, subject, body }),
++        });
++        const data = (await resp.json().catch(() => null)) as { error?: string } | null;
++        if (!resp.ok || (data && data.error)) deliveryError = (data && data.error) || `Delivery failed (HTTP ${resp.status}).`;
++      } catch {
++        deliveryError = 'The mail server could not be reached.';
++      }
++      flash(deliveryError ? `Saved in Sent — but delivery failed: ${deliveryError}` : 'Message sent.');
+       closeCompose();
+       setToEmail('');
+       setSubject('');
+@@ -673,13 +688,24 @@ export default function MailPage() {
+       {compose && (
+         <div
+           className={cn(
+-            'fixed right-3 bottom-0 z-50 flex w-full max-w-[26rem] flex-col overflow-hidden rounded-t-xl bg-paper shadow-2xl ring-1 ring-black/10 sm:right-6',
+-            composeMinimized ? 'h-12' : 'h-[32rem] max-h-[80vh]'
++            composeMinimized
++              ? 'fixed right-3 bottom-0 z-50 w-full max-w-[26rem] sm:right-6'
++              : 'fixed inset-0 z-50 flex cursor-default items-center justify-center bg-ink/50 p-3 backdrop-blur-sm sm:p-6'
+           )}
++          onClick={composeMinimized ? undefined : () => setComposeMinimized(true)}
+           role="dialog"
+-          aria-modal="false"
++          aria-modal={!composeMinimized}
+           aria-label="New message"
+         >
++          <div
++            className={cn(
++              'flex flex-col overflow-hidden bg-paper shadow-2xl',
++              composeMinimized
++                ? 'h-12 w-full rounded-t-xl ring-1 ring-black/10'
++                : 'max-h-[92vh] w-[96vw] max-w-7xl rounded-xl'
++            )}
++            onClick={(e) => e.stopPropagation()}
++          >
+           <div
+             className="flex shrink-0 cursor-pointer items-center justify-between bg-navy-deep px-4 py-2.5 text-white"
+             onClick={() => setComposeMinimized((v) => !v)}
+@@ -767,6 +793,7 @@ export default function MailPage() {
+               </div>
+             </form>
+           )}
++          </div>
+         </div>
+       )}
+ 
+-- 
+2.39.5
+
