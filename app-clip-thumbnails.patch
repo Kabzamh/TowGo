@@ -1,0 +1,51 @@
+From 94130af969ef8122edd266bffda98935f70ddc90 Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 20:33:33 +0000
+Subject: [PATCH] Story picture from clips: YouTube frames and video stills
+ when no hero photo
+
+---
+ src/lib/newsroom.ts | 20 +++++++++++++++++++-
+ 1 file changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index 83f1397..9aa750a 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -121,6 +121,22 @@ function cleanLinks(media: unknown, extra: unknown): string[] {
+   return out
+ }
+ 
++/** A picture for a story whose only visuals are clips: the clip's own still
++ * when it carries one, otherwise the YouTube frame for the attached id. The
++ * result feeds the cards, the story page and the forwarded-link preview. */
++function mediaThumbnail(raw: unknown): string | undefined {
++  if (!Array.isArray(raw)) return undefined
++  for (const entry of raw) {
++    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
++    const item = entry as Record<string, unknown>
++    const thumb = absoluteImage(item.thumbnail)
++    if (thumb) return thumb
++    const id = typeof item.youtube_id === 'string' ? item.youtube_id : ''
++    if (id) return `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
++  }
++  return undefined
++}
++
+ /** Photos, video and audio the newsroom attaches to a story: the payload carries
+  * each one with its own URL, so the player needs no on-device copy. */
+ function mapNewsroomMedia(raw: unknown): MediaRef[] {
+@@ -175,7 +191,9 @@ export function mapNewsroomArticle(raw: unknown, now = Date.now()): Article | nu
+   if (published !== null && published > now + 60_000) return null
+ 
+   const createdAt = parseTime(r.created_at) ?? published ?? now
+-  const image = absoluteImage(r.image_url)
++  // With no hero photo, a clip's still (or the YouTube frame) is the picture —
++  // cards, the story page and Open Graph for forwarded links all read this.
++  const image = absoluteImage(r.image_url) ?? mediaThumbnail(r.media)
+   const imageCaption = text(r.image_caption, IMAGE_CAPTION_MAX)
+   const imageCredit = text(r.image_credit, IMAGE_CREDIT_MAX)
+   const links = cleanLinks(r.media, r.links)
+-- 
+2.39.5
+

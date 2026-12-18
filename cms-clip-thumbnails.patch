@@ -1,0 +1,204 @@
+From 3ebc159542a587938cadd02b3e5f94a0317d148a Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 20:33:33 +0000
+Subject: [PATCH] Capture video stills and YouTube frames; use the first still
+ as the story picture
+
+---
+ src/lib/newsroomReadPreview.ts |  2 +-
+ src/lib/types.ts               |  4 +++
+ src/lib/videoThumb.ts          | 25 ++++++++++++++--
+ src/pages/ArticleEditor.tsx    | 53 ++++++++++++++++++++++++++++++++--
+ 4 files changed, 78 insertions(+), 6 deletions(-)
+
+diff --git a/src/lib/newsroomReadPreview.ts b/src/lib/newsroomReadPreview.ts
+index c0178f6..5e773f4 100644
+--- a/src/lib/newsroomReadPreview.ts
++++ b/src/lib/newsroomReadPreview.ts
+@@ -772,7 +772,7 @@ export async function newsroomReadPreview(
+     // the tables (this desk is signed in, so RLS lets it read), writes and
+     // the homepage go through the public SECURITY DEFINER RPCs.
+     const STORY_KEYS = ['headline', 'summary', 'body', 'section', 'tags', 'image_url', 'image_caption', 'image_credit', 'author_name', 'placement', 'publish_at', 'created_at', 'updated_at'];
+-    const CLIP_KEYS = ['type', 'kind', 'url', 'youtube_id', 'youtubeId', 'title', 'caption', 'credit', 'slot', 'position', 'width', 'height', 'content_type', 'contentType'];
++    const CLIP_KEYS = ['type', 'kind', 'url', 'youtube_id', 'youtubeId', 'title', 'caption', 'credit', 'slot', 'position', 'width', 'height', 'content_type', 'contentType', 'thumbnail'];
+     type Row = { id?: number; key?: string; value?: unknown; data?: Record<string, unknown> };
+     const selectKeys = (source: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> =>
+       Object.fromEntries(keys.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
+diff --git a/src/lib/types.ts b/src/lib/types.ts
+index 687387d..902d4e7 100644
+--- a/src/lib/types.ts
++++ b/src/lib/types.ts
+@@ -79,6 +79,10 @@ export interface MediaEmbed {
+   content_type?: string | null;
+   size?: number | null;
+   file_name?: string | null;
++  /** Still frame for a video clip — captured when the clip is attached.
++   * YouTube clips carry their public frame; the app shows either one as
++   * the story's picture when no hero photo was chosen. */
++  thumbnail?: string | null;
+   transcript?: string;
+   segments?: TranscriptSegment[];
+ }
+diff --git a/src/lib/videoThumb.ts b/src/lib/videoThumb.ts
+index 769b5b1..9aad86c 100644
+--- a/src/lib/videoThumb.ts
++++ b/src/lib/videoThumb.ts
+@@ -8,21 +8,40 @@ export async function generateVideoThumb(file: File): Promise<Blob | null> {
+   // Only attempt for video files
+   if (!file.type.startsWith('video/')) return null;
+ 
++  const url = URL.createObjectURL(file);
++  try {
++    return await captureVideoFrame(url);
++  } finally {
++    URL.revokeObjectURL(url);
++  }
++}
++
++/**
++ * The same frame capture straight from a file already in storage — used to
++ * give older video clips (saved before their still was captured) a
++ * thumbnail when the story is opened in the editor.
++ */
++export async function generateVideoThumbFromUrl(src: string): Promise<Blob | null> {
++  if (!/^https?:\/\//i.test(src)) return null;
++  return captureVideoFrame(src);
++}
++
++async function captureVideoFrame(src: string): Promise<Blob | null> {
+   // Use a modest resolution for the thumbnail
+   const WIDTH = 480;
+   const seekTime = 0.5; // seek to 0.5 seconds in for a representative frame
+ 
+   return new Promise<Blob | null>((resolve) => {
+-    const url = URL.createObjectURL(file);
+     const video = document.createElement('video');
+     video.preload = 'metadata';
+     video.muted = true;
+     video.playsInline = true;
+-    video.src = url;
++    // Remote frames must be CORS-clean or the canvas cannot be read.
++    video.crossOrigin = 'anonymous';
++    video.src = src;
+ 
+     let settled = false;
+     const cleanup = () => {
+-      URL.revokeObjectURL(url);
+       video.removeAttribute('src');
+       video.load();
+     };
+diff --git a/src/pages/ArticleEditor.tsx b/src/pages/ArticleEditor.tsx
+index 76fba24..44f15e5 100644
+--- a/src/pages/ArticleEditor.tsx
++++ b/src/pages/ArticleEditor.tsx
+@@ -17,6 +17,7 @@ import { IMAGE_SHAPES } from '../lib/types';
+ import type { Article, ArticleStatus, MediaAsset, MediaEmbed, MediaPlacement, Placement, Section, TranscriptSegment } from '../lib/types';
+ import { publicStoryUrl } from '../lib/shareUrl';
+ import { shortArticleUrl } from '../lib/shortUrl';
++import { generateVideoThumb, generateVideoThumbFromUrl } from '../lib/videoThumb';
+ 
+ const MEDIA_PLACEMENTS: Array<{ id: MediaPlacement; label: string; hint: string }> = [
+   { id: 'top', label: 'Above the story', hint: 'Right under the hero image, before the text' },
+@@ -158,7 +159,9 @@ export default function ArticleEditor() {
+       .then((a) => {
+         if (!alive) return;
+         setArticle(a);
+-        setForm(fromArticle(a));
++        const loaded = fromArticle(a);
++        setForm(loaded);
++        void backfillClipThumbnails(loaded.media);
+       })
+       .catch((e) => alive && setError(errMsg(e)))
+       .finally(() => alive && setLoading(false));
+@@ -178,13 +181,16 @@ export default function ArticleEditor() {
+         : status === 'published'
+           ? article?.publish_at || new Date().toISOString()
+           : article?.publish_at || null;
++    // With no photo chosen, the first clip's still becomes the hero, so the
++    // app's cards and the forwarded-link preview always have a picture.
++    const heroImage = form.image_url || form.media.find((m) => m.thumbnail)?.thumbnail || null;
+     return {
+       headline: form.headline.trim(),
+       summary: form.summary,
+       body: form.body,
+       section: form.section,
+       tags: form.tags,
+-      image_url: form.image_url,
++      image_url: heroImage,
+       image_caption: form.image_caption,
+       image_credit: form.image_credit,
+       author_name: form.author_name,
+@@ -242,6 +248,33 @@ export default function ArticleEditor() {
+     });
+   };
+ 
++  /** Older video clips were saved before their still was captured. Opening
++   * the story generates the frame from the stored file and holds it in the
++   * form — nothing is written until the editor saves. */
++  const backfillClipThumbnails = async (embeds: MediaEmbed[]) => {
++    const pending = embeds.filter((m) => m.kind === 'video' && !m.thumbnail && m.url);
++    if (!pending.length) return;
++    const patched = [...embeds];
++    for (const clip of pending) {
++      try {
++        const blob = await generateVideoThumbFromUrl(clip.url);
++        if (!blob) continue;
++        const name = `${clip.file_name || 'video'}.jpg`;
++        const row = await uploadFile(new File([blob], name, { type: 'image/jpeg' }));
++        if (!row.url) continue;
++        const idx = patched.findIndex((x) => x.url === clip.url && x.kind === clip.kind);
++        if (idx >= 0) patched[idx] = { ...patched[idx], thumbnail: row.url };
++      } catch {
++        /* leave the clip as it was */
++      }
++    }
++    setForm((f) =>
++      f.media.length === embeds.length && f.media.every((x, i) => x.url === embeds[i].url)
++        ? { ...f, media: patched }
++        : f,
++    );
++  };
++
+   const onUpload = async (file: File) => {
+     try {
+       const row = await uploadFile(file);
+@@ -261,6 +294,20 @@ export default function ArticleEditor() {
+       const row = await uploadFile(file);
+       const kind: MediaEmbed['kind'] =
+         row.kind === 'audio' || row.content_type?.startsWith('audio/') ? 'audio' : 'video';
++      // A video gets a still frame so cards and forwarded links have a picture.
++      let thumbnail: string | null = null;
++      if (kind === 'video') {
++        try {
++          const thumbBlob = await generateVideoThumb(file);
++          if (thumbBlob) {
++            const thumbFile = new File([thumbBlob], `${file.name}.jpg`, { type: 'image/jpeg' });
++            const thumbRow = await uploadFile(thumbFile);
++            thumbnail = thumbRow.url || null;
++          }
++        } catch {
++          /* the clip still attaches without a still */
++        }
++      }
+       const embed: MediaEmbed = {
+         kind,
+         url: row.url,
+@@ -275,6 +322,7 @@ export default function ArticleEditor() {
+         content_type: row.content_type,
+         size: row.size,
+         file_name: row.file_name,
++        ...(thumbnail ? { thumbnail } : {}),
+       };
+       set({ media: [...form.media, embed] });
+       media.reload(true);
+@@ -561,6 +609,7 @@ export default function ArticleEditor() {
+       kind: 'youtube',
+       url: `https://www.youtube.com/watch?v=${id}`,
+       youtube_id: id,
++      thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+       title: '',
+       caption: '',
+       credit: '',
+-- 
+2.39.5
+
