@@ -1,0 +1,136 @@
+From 1c1ba6dde9a5da2dc61cf24e3a189a0c1e80e3d8 Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 12:11:53 +0000
+Subject: [PATCH] Open archived stories: fetch any published story by id on the
+ story page and for forwarded-link previews
+
+---
+ src/lib/newsroom.ts      | 15 +++++++++++++++
+ src/pages/Story.tsx      | 36 ++++++++++++++++++++++++++++++++----
+ src/server/story-meta.ts | 12 +++++++++++-
+ 3 files changed, 58 insertions(+), 5 deletions(-)
+
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index 9aa750a..31047d2 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -404,6 +404,21 @@ export async function loadNewsroom(): Promise<NewsroomDesk | null> {
+   }
+ }
+ 
++/** One published story straight from the newsroom, for links to stories
++ * older than the homepage payload's newest window — the front page caps
++ * itself, so an archive link would otherwise find nothing. */
++export async function loadNewsroomStory(id: string): Promise<Article | null> {
++  const match = /^my-cms([1-9][0-9]*)$/.exec(id)
++  if (!match) return null
++  try {
++    const data = await fetchJson(`${EDGE}?resource=article&id=${match[1]}`, { cache: 'no-store' }, REST_TIMEOUT_MS)
++    if (data && typeof data === 'object' && !Array.isArray(data)) return mapNewsroomArticle(data)
++  } catch {
++    /* the newsroom is unreachable: the caller falls back to its own state */
++  }
++  return null
++}
++
+ /** One event in the CMS's analytics (newsroom_click_stats). Failures stay invisible to readers. */
+ const VISITOR_KEY = 'tg_visitor_id'
+ 
+diff --git a/src/pages/Story.tsx b/src/pages/Story.tsx
+index 9bd013c..58158a7 100644
+--- a/src/pages/Story.tsx
++++ b/src/pages/Story.tsx
+@@ -11,14 +11,14 @@ import { SectionHeading } from '../components/SectionHeading'
+ import { StoryCard, StoryHeadline } from '../components/StoryCard'
+ import { StoryImage } from '../components/StoryImage'
+ import { useAuth } from '../lib/auth'
+-import { articleToItem, tagPath, useControl } from '../lib/control'
++import { articleToItem, tagPath, useControl, type Article } from '../lib/control'
+ import { useTitle } from '../lib/extras'
+ import { LISTING_SOURCE_BY_ID, PUBLISHERS, SECTION_BY_ID, publisherName } from '../lib/feed/sources'
+ import type { NewsItem } from '../lib/feed/types'
+ import { fullDate, timeAgo } from '../lib/format'
+ import { isCurrent, sortListings } from '../lib/listings'
+ import { useNews } from '../lib/news/store'
+-import { fetchArticleComments, postArticleComment, shortArticleUrl, trackNewsroomView, type ArticleComment } from '../lib/newsroom'
++import { fetchArticleComments, loadNewsroomStory, postArticleComment, shortArticleUrl, trackNewsroomView, type ArticleComment } from '../lib/newsroom'
+ import { useSaved } from '../lib/saved'
+ 
+ export default function Story() {
+@@ -29,7 +29,35 @@ export default function Story() {
+   const live = byId.get(id)
+   // An author can open their own article before it is on the site: scheduled, hidden, or in a switched-off section.
+   const own = live ? undefined : articles.find((a) => a.id === id)
+-  const item = live ?? (own ? articleToItem(own) : saved.find((s) => s.id === id))
++  // Stories older than the homepage payload's window are fetched one by one,
++  // so a shared link into the archive still opens the story instead of the
++  // "moved on" page.
++  const [recovered, setRecovered] = useState<Article | null>(null)
++  const [recovering, setRecovering] = useState(false)
++  useEffect(() => {
++    setRecovered(null)
++    if (live || own || !/^my-cms[1-9][0-9]*$/.test(id)) {
++      setRecovering(false)
++      return
++    }
++    let alive = true
++    setRecovering(true)
++    void loadNewsroomStory(id).then((a) => {
++      if (!alive) return
++      setRecovered(a)
++      setRecovering(false)
++    })
++    return () => {
++      alive = false
++    }
++  }, [id, live, own])
++  const item =
++    live ??
++    (own
++      ? articleToItem(own)
++      : recovered && recovered.id === id
++        ? articleToItem(recovered)
++        : saved.find((s) => s.id === id))
+   const notice = !own
+     ? undefined
+     : own.publishAt && own.publishAt > liveAt
+@@ -37,7 +65,7 @@ export default function Story() {
+       : 'Preview. This article is not shown on the site at the moment.'
+ 
+   // A vacancy or gig from a public source arrives separately from the news feeds.
+-  if (!item) return ready && listings.ready ? <Gone /> : <Loading />
++  if (!item) return ready && listings.ready && !recovering ? <Gone /> : <Loading />
+   return <StoryView key={item.id} item={item} notice={notice} />
+ }
+ 
+diff --git a/src/server/story-meta.ts b/src/server/story-meta.ts
+index 0b2b178..8dff6ae 100644
+--- a/src/server/story-meta.ts
++++ b/src/server/story-meta.ts
+@@ -1,5 +1,5 @@
+ import shell from '../../dist/index.html'
+-import { loadNewsroom } from '../lib/newsroom'
++import { loadNewsroom, loadNewsroomStory } from '../lib/newsroom'
+ 
+ /**
+  * GET /api/story-meta?id=my-cms9124
+@@ -62,6 +62,16 @@ async function findStory(id: string, origin: string): Promise<StoryMeta | null>
+   } catch {
+     /* the newsroom is unreachable: carry on with the file that ships with the site */
+   }
++  // The payload only carries the newest stories; an older link is looked up
++  // one by one so forwarded shares of the archive keep their preview.
++  try {
++    const single = await loadNewsroomStory(id)
++    if (single) {
++      return { title: single.title, description: clampText(single.summary || single.body, 300), image: single.image ?? null }
++    }
++  } catch {
++    /* fall through to the file that ships with the site */
++  }
+   try {
+     const res = await fetch(`${origin}/published.json`, {
+       headers: { Accept: 'application/json' },
+-- 
+2.39.5
+
