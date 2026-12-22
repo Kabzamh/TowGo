@@ -1,0 +1,129 @@
+From b0a5b13c0d112020d7d32f811fb940df20f821f6 Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 01:07:02 +0000
+Subject: [PATCH] CMS breaking news: crawling-words control (line, speed,
+ ticker switch)
+
+---
+ src/pages/Breaking.tsx | 76 +++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 75 insertions(+), 1 deletion(-)
+
+diff --git a/src/pages/Breaking.tsx b/src/pages/Breaking.tsx
+index a571b45..51cab09 100644
+--- a/src/pages/Breaking.tsx
++++ b/src/pages/Breaking.tsx
+@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
+ import { Newspaper, Search } from 'lucide-react';
+ import { useApi } from '../hooks/useApi';
+ import { api, errMsg } from '../lib/api';
+-import { PageHeader, Card, CardHead, Button, Badge, Spinner, ErrorBox, Toast, Select, Empty } from '../components/ui';
++import { PageHeader, Card, CardHead, Button, Badge, Spinner, ErrorBox, Toast, Select, Empty, Toggle } from '../components/ui';
+ import { timeAgo } from '../lib/format';
+ import type { Article, Section } from '../lib/types';
+ 
+@@ -11,14 +11,23 @@ const PAGE = 40;
+ /** How many headline-strip stories the front page actually shows. */
+ const STRIP_SLOTS = 6;
+ 
++interface CrawlSettings {
++  enabled: boolean;
++  speed: string;
++  message: string;
++}
++
+ export default function BreakingPage() {
+   const list = useApi<{ items: Article[] }>(() => api('/api/articles?status=published'), []);
+   const sections = useApi<Section[]>(() => api('/api/sections'), []);
++  const settings = useApi<{ crawl?: Partial<CrawlSettings> }>(() => api('/api/settings'), []);
+   const [busy, setBusy] = useState<string | null>(null);
+   const [toast, setToast] = useState<string | null>(null);
+   const [q, setQ] = useState('');
+   const [section, setSection] = useState('');
+   const [visible, setVisible] = useState(PAGE);
++  const [draft, setDraft] = useState<CrawlSettings | null>(null);
++  const [saving, setSaving] = useState(false);
+ 
+   useEffect(() => {
+     document.title = 'Breaking news · 180news Newsroom CMS';
+@@ -30,6 +39,28 @@ export default function BreakingPage() {
+     setVisible(PAGE);
+   };
+ 
++  const serverCrawl = settings.data?.crawl;
++  const crawl: CrawlSettings = draft ?? {
++    enabled: serverCrawl?.enabled !== false,
++    speed: serverCrawl?.speed || 'normal',
++    message: serverCrawl?.message || '',
++  };
++
++  const saveCrawl = async (next: CrawlSettings, msg: string) => {
++    setSaving(true);
++    try {
++      await api('/api/settings', { method: 'PUT', body: { key: 'crawl', value: next } });
++      setToast(msg);
++      setDraft(null);
++      await settings.reload(true);
++    } catch (e) {
++      setToast(errMsg(e));
++    } finally {
++      setSaving(false);
++      setTimeout(() => setToast(null), 3500);
++    }
++  };
++
+   const setPlacement = async (a: Article, placement: string, msg: string) => {
+     setBusy(`${placement}-${a.id}`);
+     try {
+@@ -93,6 +124,49 @@ export default function BreakingPage() {
+         <ErrorBox message={list.error} onRetry={() => list.reload()} />
+       ) : (
+         <div className="space-y-6">
++          <Card>
++            <CardHead title="Crawling words" note="The line at the head of the app's Latest ticker" />
++            <div className="space-y-4 p-5">
++              <label className="block">
++                <span className="mb-1.5 block text-sm font-bold text-ink">Crawl line</span>
++                <input
++                  value={crawl.message}
++                  onChange={(e) => setDraft({ ...crawl, message: e.target.value })}
++                  maxLength={140}
++                  placeholder="For example: Results expected at 18:00"
++                  aria-label="Crawl line"
++                  className="h-11 w-full border border-line-strong bg-paper px-3.5 text-base outline-none focus:border-navy focus:ring-2 focus:ring-navy/20"
++                />
++                <span className="mt-1 block text-[13px] text-muted">
++                  Runs first in the crawl, ahead of the headlines — these are the words readers see crawling.
++                </span>
++              </label>
++              <div className="grid gap-4 sm:grid-cols-2">
++                <Select label="Crawl speed" value={crawl.speed} onChange={(e) => setDraft({ ...crawl, speed: e.target.value })}>
++                  <option value="slow">Slow</option>
++                  <option value="normal">Normal</option>
++                  <option value="fast">Fast</option>
++                </Select>
++                <div className="pb-1">
++                  <Toggle
++                    label="Show the ticker"
++                    description="Off hides the crawling headline line on the app."
++                    checked={crawl.enabled}
++                    onChange={(v) => setDraft({ ...crawl, enabled: v })}
++                  />
++                </div>
++              </div>
++              <div className="flex flex-wrap gap-2">
++                <Button loading={saving} onClick={() => saveCrawl(crawl, 'Crawl line saved. It runs first in the ticker.')}>
++                  Save crawl line
++                </Button>
++                <Button variant="outline" loading={saving} onClick={() => saveCrawl({ ...crawl, message: '' }, 'Crawl line cleared.')}>
++                  Clear
++                </Button>
++              </div>
++            </div>
++          </Card>
++
+           <Card>
+             <CardHead title="Front page preview" note="What readers see right now" />
+             <div className="m-5 rounded-xl border border-line bg-wash p-4 sm:p-5">
+-- 
+2.39.5
+

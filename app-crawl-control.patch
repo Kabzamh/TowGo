@@ -1,0 +1,52 @@
+From fe079e8202bb936d7eab5a206c45821d96d71ecd Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 01:07:01 +0000
+Subject: [PATCH] App: crawl speed and ticker switch follow the CMS crawl
+ settings
+
+---
+ src/lib/control.tsx | 2 ++
+ src/lib/newsroom.ts | 7 +++++++
+ 2 files changed, 9 insertions(+)
+
+diff --git a/src/lib/control.tsx b/src/lib/control.tsx
+index 04c2b3c..967b0ac 100644
+--- a/src/lib/control.tsx
++++ b/src/lib/control.tsx
+@@ -874,6 +874,8 @@ export function ControlProvider({ children }: { children: ReactNode }) {
+       ...(desk.contact.phone ? { phone: desk.contact.phone } : {}),
+       ...(desk.contact.ads_phone ? { adPhone: desk.contact.ads_phone } : {}),
+       ...(desk.crawlMessage ? { crawlMessage: desk.crawlMessage } : {}),
++      ...(typeof desk.crawlEnabled === 'boolean' ? { crawlEnabled: desk.crawlEnabled } : {}),
++      ...(desk.crawlSpeed ? { crawlSpeed: desk.crawlSpeed } : {}),
+       adsOn: settings.adsOn && desk.adsEnabled,
+     }
+   }, [settings, site.desk])
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index 31047d2..4b98876 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -54,6 +54,10 @@ export interface NewsroomDesk {
+   contact: { email?: string; phone?: string; ads_phone?: string }
+   /** The line the CMS runs at the head of the crawl. */
+   crawlMessage: string | null
++  /** Whether the CMS shows the crawl at all (null when the desk doesn't say). */
++  crawlEnabled?: boolean | null
++  /** How fast the CMS runs the crawl (null when the desk doesn't say). */
++  crawlSpeed?: 'slow' | 'normal' | 'fast' | null
+ }
+ 
+ function timeoutSignal(ms: number): AbortSignal {
+@@ -401,6 +405,9 @@ export async function loadNewsroom(): Promise<NewsroomDesk | null> {
+       ...(text(contact.ads_phone, 30) ? { ads_phone: text(contact.ads_phone, 30) } : {}),
+     },
+     crawlMessage: typeof crawl.message === 'string' && crawl.message.trim() ? crawl.message.trim() : null,
++    crawlEnabled: typeof crawl.enabled === 'boolean' ? crawl.enabled : null,
++    crawlSpeed:
++      crawl.speed === 'slow' || crawl.speed === 'normal' || crawl.speed === 'fast' ? crawl.speed : null,
+   }
+ }
+ 
+-- 
+2.39.5
+
