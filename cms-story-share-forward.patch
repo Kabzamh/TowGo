@@ -1,0 +1,145 @@
+From e16b1879482bc6c8026f5d44062662a6b9ae7ce5 Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 01:28:10 +0000
+Subject: [PATCH] CMS new story: share & forward card with social tagging and
+ email, ready before publish
+
+---
+ src/pages/ArticleEditor.tsx | 70 ++++++++++++++++++++++++++++++++++---
+ 1 file changed, 65 insertions(+), 5 deletions(-)
+
+diff --git a/src/pages/ArticleEditor.tsx b/src/pages/ArticleEditor.tsx
+index 44f15e5..45d2ad4 100644
+--- a/src/pages/ArticleEditor.tsx
++++ b/src/pages/ArticleEditor.tsx
+@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
+ import {
+   Save, Send, Clock, EyeOff, Trash2, ImagePlus, X, Youtube, Film, Headphones,
+   Mic, Square, Sparkles, Play, Pause, Plus, Repeat2, Facebook, MessageCircle, Copy, Check,
++  Twitter, Mail,
+ } from 'lucide-react';
+ import { useApi } from '../hooks/useApi';
+ import { api, ApiError, errMsg } from '../lib/api';
+@@ -667,9 +668,30 @@ export default function ArticleEditor() {
+       : mintedShare && mintedShare.id === articleId
+         ? mintedShare.url
+         : publicStoryUrl(articleId);
++  // The share tags the newsroom account and the story's own tags, so a
++  // forwarded post carries the hashtags with it wherever it lands.
++  const shareTags = article
++    ? Array.from(
++        new Set(
++          (article.tags || [])
++            .map((t) => '#' + t.trim().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s+/g, ''))
++            .filter((t) => t.length > 1)
++        )
++      ).join(' ')
++    : '';
++  const tagLine = shareTags ? `@180DegreesNews ${shareTags}` : '@180DegreesNews';
+   const shareCaption = article
+-    ? [article.headline, article.summary, storyShareUrl].filter(Boolean).join('\n\n')
++    ? [article.headline, article.summary, storyShareUrl, tagLine].filter(Boolean).join('\n\n')
+     : '';
++  const isPublished = article?.status === 'published';
++  const forwardReady = isPublished && !!storyShareUrl;
++  const xText = (() => {
++    const base = [article?.headline || '', tagLine].filter(Boolean).join('\n');
++    return base.length > 200 ? `${base.slice(0, 197)}…` : base;
++  })();
++  const xIntentUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(xText)}&url=${encodeURIComponent(storyShareUrl)}`;
++  const telegramUrl = `https://t.me/share/url?url=${encodeURIComponent(storyShareUrl)}&text=${encodeURIComponent(xText)}`;
++  const emailUrl = `mailto:?subject=${encodeURIComponent(article?.headline || '180news story')}&body=${encodeURIComponent(shareCaption)}`;
+ 
+   const shareToFacebook = () => {
+     if (!storyShareUrl) return;
+@@ -687,7 +709,7 @@ export default function ArticleEditor() {
+     try {
+       await navigator.clipboard.writeText(shareCaption);
+       setCaptionCopied(true);
+-      setToast('Caption copied — paste it into a Facebook post or WhatsApp status.');
++      setToast('Caption copied — paste it into any social post; it tags @180DegreesNews and the story tags.');
+       setTimeout(() => setCaptionCopied(false), 2500);
+     } catch {
+       setToast('Could not copy. Select and copy the caption by hand.');
+@@ -1259,9 +1281,12 @@ export default function ArticleEditor() {
+             )}
+           </Card>
+ 
+-          {article?.status === 'published' && (
++          {article && (
+             <Card>
+-              <CardHead title="Share" note="Post this story to Facebook or a WhatsApp status" />
++              <CardHead
++                title="Share & forward"
++                note="Tag and forward the story to Facebook, WhatsApp, X, Telegram or email"
++              />
+               <div className="space-y-3 p-5">
+                 <div className="grid grid-cols-2 gap-2">
+                   <Button
+@@ -1269,6 +1294,7 @@ export default function ArticleEditor() {
+                     className="w-full text-white"
+                     style={{ backgroundColor: '#1877F2' }}
+                     icon={<Facebook className="h-4 w-4" />}
++                    disabled={!forwardReady}
+                     onClick={shareToFacebook}
+                   >
+                     Facebook
+@@ -1278,13 +1304,46 @@ export default function ArticleEditor() {
+                     className="w-full text-white"
+                     style={{ backgroundColor: '#25D366' }}
+                     icon={<MessageCircle className="h-4 w-4" />}
++                    disabled={!forwardReady}
+                     onClick={shareToWhatsApp}
+                   >
+                     WhatsApp
+                   </Button>
++                  <a
++                    href={xIntentUrl}
++                    target="_blank"
++                    rel="noopener noreferrer"
++                    aria-disabled={!forwardReady}
++                    className={`inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg px-4 text-[15px] font-bold text-white shadow-sm ${forwardReady ? '' : 'pointer-events-none opacity-50'}`}
++                    style={{ backgroundColor: '#000000' }}
++                  >
++                    <Twitter className="h-4 w-4" />
++                    X
++                  </a>
++                  <a
++                    href={telegramUrl}
++                    target="_blank"
++                    rel="noopener noreferrer"
++                    aria-disabled={!forwardReady}
++                    className={`inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg px-4 text-[15px] font-bold text-white shadow-sm ${forwardReady ? '' : 'pointer-events-none opacity-50'}`}
++                    style={{ backgroundColor: '#229ED9' }}
++                  >
++                    <Send className="h-4 w-4" />
++                    Telegram
++                  </a>
++                  <a
++                    href={emailUrl}
++                    aria-disabled={!forwardReady}
++                    className={`col-span-2 inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-navy px-4 text-[15px] font-bold text-white shadow-sm hover:bg-navy-deep ${forwardReady ? '' : 'pointer-events-none opacity-50'}`}
++                  >
++                    <Mail className="h-4 w-4" />
++                    Email
++                  </a>
+                 </div>
+                 <p className="text-[12.5px] text-muted">
+-                  Facebook opens the post composer with the story link. WhatsApp opens a chat you can forward, or paste the caption below into a status update.
++                  {forwardReady
++                    ? 'Facebook and WhatsApp open their own composers; X, Telegram and email hand off to their apps. The caption tags @180DegreesNews and the story hashtags.'
++                    : 'Draft-ready: the caption and tags below travel with the story — forward buttons go live the moment it publishes.'}
+                 </p>
+                 <div>
+                   <span className="mb-1.5 block text-sm font-bold text-ink">Caption</span>
+@@ -1292,6 +1351,7 @@ export default function ArticleEditor() {
+                     readOnly
+                     value={shareCaption}
+                     rows={4}
++                    aria-label="Share caption"
+                     className="w-full resize-none border border-line-strong bg-wash px-3 py-2 text-sm text-ink outline-none"
+                   />
+                   <Button
+-- 
+2.39.5
+
