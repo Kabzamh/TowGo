@@ -1,0 +1,33 @@
+From 698409b8b04fa21be2f94bebd65bf17f443db2b9 Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 15:44:31 +0000
+Subject: [PATCH] CMS: require session token for mail-sync proxy (no
+ service-role fallback)
+
+---
+ api/mail-sync.js | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/api/mail-sync.js b/api/mail-sync.js
+index df389ca..693e625 100644
+--- a/api/mail-sync.js
++++ b/api/mail-sync.js
+@@ -31,7 +31,14 @@ export default async function handler(req, res) {
+ 
+   try {
+     const auth = req.headers.authorization || '';
+-    const token = auth.replace('Bearer ', '');
++    const token = auth.replace('Bearer ', '').trim();
++    // Staff-only: the edge function validates this session token. Never fall
++    // back to the service-role key for an unauthenticated caller — that would
++    // let anyone on the internet trigger an IMAP sync.
++    if (!token) {
++      res.status(401).json({ ok: false, error: 'Sign in required.' });
++      return;
++    }
+ 
+     const resp = await fetch(`${SUPABASE_URL}/functions/v1/mail-sync`, {
+       method: 'POST',
+-- 
+2.39.5
+

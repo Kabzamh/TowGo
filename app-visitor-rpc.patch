@@ -1,0 +1,63 @@
+From 4154baeb5d077a16826e370975438c810bc105a4 Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 15:44:31 +0000
+Subject: [PATCH] App: save demographics via staff-safe newsroom_visitor_save
+ RPC
+
+---
+ src/lib/newsroom.ts | 21 ++++++++++++---------
+ 1 file changed, 12 insertions(+), 9 deletions(-)
+
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index 11e124d..33226b3 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -550,8 +550,10 @@ export async function subscribeNewsletter(
+ /**
+  * Store the reader's optional demographics (area, age group, gender) against
+  * their anonymous visitor id so the CMS Audience report can break visits and
+- * article reads down by who said what. Public upsert via RLS; a repeat save
+- * merges into the existing row. Returns false when storage is unavailable.
++ * article reads down by who said what. Goes through the staff-safe definer
++ * RPC newsroom_visitor_save — the visitors table itself is not exposed to
++ * the browser. A repeat save merges into the existing row. Returns false
++ * when storage is unavailable.
+  */
+ export async function saveVisitorDemographics(d: {
+   area: string
+@@ -561,24 +563,25 @@ export async function saveVisitorDemographics(d: {
+   const visitorId = getVisitorId()
+   if (!visitorId) return false
+   try {
+-    const res = await fetch(`${REST}/newsroom_visitors?on_conflict=visitor_id`, {
++    const res = await fetch(`${REST}/rpc/newsroom_visitor_save`, {
+       method: 'POST',
+       headers: {
+         Accept: 'application/json',
+         'Content-Type': 'application/json',
+         apikey: ANON_KEY,
+         Authorization: `Bearer ${ANON_KEY}`,
+-        Prefer: 'return=minimal,resolution=merge-duplicates',
+       },
+       body: JSON.stringify({
+-        visitor_id: visitorId,
+-        area: d.area,
+-        age_group: d.ageGroup,
+-        gender: d.gender,
++        p_visitor_id: visitorId,
++        p_area: d.area,
++        p_age_group: d.ageGroup,
++        p_gender: d.gender,
+       }),
+       signal: timeoutSignal(REST_TIMEOUT_MS),
+     })
+-    return res.ok
++    if (!res.ok) return false
++    const saved = await res.json().catch(() => null)
++    return saved === true
+   } catch {
+     return false
+   }
+-- 
+2.39.5
+
