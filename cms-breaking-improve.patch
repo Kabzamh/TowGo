@@ -1,0 +1,283 @@
+From b4fc0ab8a3242e4066fac4ba1c23d28ad6ba3393 Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 00:49:48 +0000
+Subject: [PATCH] CMS breaking news: front-page preview, search/filter,
+ show-more, clear strip
+
+---
+ src/pages/Breaking.tsx | 204 +++++++++++++++++++++++++++++++++++------
+ 1 file changed, 177 insertions(+), 27 deletions(-)
+
+diff --git a/src/pages/Breaking.tsx b/src/pages/Breaking.tsx
+index 30a8c12..a571b45 100644
+--- a/src/pages/Breaking.tsx
++++ b/src/pages/Breaking.tsx
+@@ -1,19 +1,35 @@
+-import { useEffect, useState } from 'react';
++import { useEffect, useMemo, useState } from 'react';
+ import { Link } from 'react-router-dom';
++import { Newspaper, Search } from 'lucide-react';
+ import { useApi } from '../hooks/useApi';
+ import { api, errMsg } from '../lib/api';
+-import { PageHeader, Card, CardHead, Button, Badge, Spinner, ErrorBox, Toast } from '../components/ui';
+-import type { Article } from '../lib/types';
++import { PageHeader, Card, CardHead, Button, Badge, Spinner, ErrorBox, Toast, Select, Empty } from '../components/ui';
++import { timeAgo } from '../lib/format';
++import type { Article, Section } from '../lib/types';
++
++const PAGE = 40;
++/** How many headline-strip stories the front page actually shows. */
++const STRIP_SLOTS = 6;
+ 
+ export default function BreakingPage() {
+   const list = useApi<{ items: Article[] }>(() => api('/api/articles?status=published'), []);
++  const sections = useApi<Section[]>(() => api('/api/sections'), []);
+   const [busy, setBusy] = useState<string | null>(null);
+   const [toast, setToast] = useState<string | null>(null);
++  const [q, setQ] = useState('');
++  const [section, setSection] = useState('');
++  const [visible, setVisible] = useState(PAGE);
+ 
+   useEffect(() => {
+     document.title = 'Breaking news · 180news Newsroom CMS';
+   }, []);
+ 
++  const applyFilter = (patch: { q?: string; section?: string }) => {
++    if (patch.q !== undefined) setQ(patch.q);
++    if (patch.section !== undefined) setSection(patch.section);
++    setVisible(PAGE);
++  };
++
+   const setPlacement = async (a: Article, placement: string, msg: string) => {
+     setBusy(`${placement}-${a.id}`);
+     try {
+@@ -28,19 +44,48 @@ export default function BreakingPage() {
+     }
+   };
+ 
+-  const items = [...(list.data?.items || [])].sort(
+-    (a, b) => new Date(b.publish_at || 0).getTime() - new Date(a.publish_at || 0).getTime()
++  const clearStrip = async () => {
++    setBusy('clear-strip');
++    try {
++      for (const a of headlines) {
++        await api('/api/articles', { method: 'PUT', body: { id: a.id, placement: 'none' } });
++      }
++      setToast('Headline strip cleared.');
++      await list.reload(true);
++    } catch (e) {
++      setToast(errMsg(e));
++    } finally {
++      setBusy(null);
++      setTimeout(() => setToast(null), 3000);
++    }
++  };
++
++  const items = useMemo(
++    () =>
++      [...(list.data?.items || [])].sort(
++        (a, b) => new Date(b.publish_at || 0).getTime() - new Date(a.publish_at || 0).getTime()
++      ),
++    [list.data]
+   );
+   const main = items.find((a) => a.placement === 'main');
+   const headlines = items.filter((a) => a.placement === 'headline');
+   const rest = items.filter((a) => a.placement === 'none' || !a.placement);
+ 
++  const needle = q.trim().toLowerCase();
++  const filtered = rest.filter((a) => {
++    if (section && a.section !== section) return false;
++    if (!needle) return true;
++    return [a.headline, a.summary, a.author_name].some((v) => String(v || '').toLowerCase().includes(needle));
++  });
++  const shown = filtered.slice(0, visible);
++  const remaining = filtered.length - shown.length;
++
+   return (
+     <>
+       <PageHeader
+         eyebrow="Desk"
+         title="Breaking news"
+-        description="Choose the main headline and the stories that join the headline strip."
++        description="Pick the main headline, build the headline strip, and preview the front page exactly as readers see it."
+       />
+       {list.loading ? (
+         <Spinner />
+@@ -48,6 +93,45 @@ export default function BreakingPage() {
+         <ErrorBox message={list.error} onRetry={() => list.reload()} />
+       ) : (
+         <div className="space-y-6">
++          <Card>
++            <CardHead title="Front page preview" note="What readers see right now" />
++            <div className="m-5 rounded-xl border border-line bg-wash p-4 sm:p-5">
++              {main ? (
++                <div className="mb-3 border-b border-line pb-3">
++                  <Badge tone="brand">Main</Badge>
++                  <p className="mt-2 text-lg leading-snug font-extrabold text-ink sm:text-xl">{main.headline}</p>
++                  <p className="mt-1 text-xs text-muted">{timeAgo(main.publish_at)}</p>
++                </div>
++              ) : (
++                <p className="mb-3 border-b border-line pb-3 text-sm text-muted">
++                  No main headline set — the front page leads with the newest story instead.
++                </p>
++              )}
++              {headlines.length > 0 ? (
++                <>
++                  <p className="mb-2 text-[11px] font-black tracking-wide text-muted uppercase">
++                    Headline strip · showing {Math.min(headlines.length, STRIP_SLOTS)} of {headlines.length}
++                  </p>
++                  <ul className="space-y-1.5">
++                    {headlines.slice(0, STRIP_SLOTS).map((a) => (
++                      <li key={a.id} className="border-l-2 border-brand pl-3 text-sm font-bold text-ink">
++                        {a.headline}
++                      </li>
++                    ))}
++                  </ul>
++                  {headlines.length > STRIP_SLOTS && (
++                    <p className="mt-2 text-xs text-muted">
++                      The app shows the newest {STRIP_SLOTS} strip stories — {headlines.length - STRIP_SLOTS} older one
++                      {headlines.length - STRIP_SLOTS === 1 ? ' is' : 's are'} kept on the page but off the front.
++                    </p>
++                  )}
++                </>
++              ) : (
++                <p className="text-sm text-muted">No headline strip stories yet.</p>
++              )}
++            </div>
++          </Card>
++
+           <Card>
+             <CardHead title="Main headline" note="Leads the front page" />
+             {main ? (
+@@ -55,7 +139,9 @@ export default function BreakingPage() {
+                 <div className="min-w-0 flex-1">
+                   <Badge tone="brand">Main</Badge>
+                   <Link to={`/articles/${main.id}`} className="mt-1 block text-lg font-extrabold text-ink hover:text-brand">{main.headline}</Link>
+-                  <p className="text-sm text-muted">By {main.author_name}</p>
++                  <p className="text-sm text-muted">
++                    {main.section && <span className="font-bold">{main.section}</span>} · {timeAgo(main.publish_at)} · by {main.author_name}
++                  </p>
+                 </div>
+                 <Button size="sm" variant="outline" loading={busy === `none-${main.id}`} onClick={() => setPlacement(main, 'none', 'Cleared from main headline.')}>
+                   Clear
+@@ -67,33 +153,97 @@ export default function BreakingPage() {
+           </Card>
+ 
+           <Card>
+-            <CardHead title="Headline news" note={`${headlines.length} stories`} />
++            <CardHead
++              title="Headline news"
++              note={`${headlines.length} ${headlines.length === 1 ? 'story' : 'stories'} · the app shows the newest ${STRIP_SLOTS}`}
++            />
+             {headlines.length === 0 ? (
+               <p className="px-5 py-6 text-sm text-muted">No headline strip stories yet.</p>
+             ) : (
+-              <ul className="divide-y divide-line">
+-                {headlines.map((a) => (
+-                  <li key={a.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+-                    <Link to={`/articles/${a.id}`} className="flex-1 font-bold text-ink hover:text-brand">{a.headline}</Link>
+-                    <Button size="sm" variant="outline" loading={busy === `main-${a.id}`} onClick={() => setPlacement(a, 'main', 'Set as main headline.')}>Make main</Button>
+-                    <Button size="sm" variant="ghost" loading={busy === `none-${a.id}`} onClick={() => setPlacement(a, 'none', 'Removed from headline news.')}>Remove</Button>
+-                  </li>
+-                ))}
+-              </ul>
++              <>
++                <ul className="divide-y divide-line">
++                  {headlines.map((a, i) => (
++                    <li key={a.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
++                      <span className="w-5 shrink-0 text-xs font-black text-off">{i + 1}</span>
++                      <div className="min-w-0 flex-1">
++                        <Link to={`/articles/${a.id}`} className="block font-bold text-ink hover:text-brand">{a.headline}</Link>
++                        <p className="text-xs text-muted">
++                          {a.section && <span className="font-bold">{a.section}</span>} · {timeAgo(a.publish_at)}
++                          {i >= STRIP_SLOTS && <span className="ml-1.5 font-bold">(off the front strip)</span>}
++                        </p>
++                      </div>
++                      <Button size="sm" variant="outline" loading={busy === `main-${a.id}`} onClick={() => setPlacement(a, 'main', 'Set as main headline.')}>Make main</Button>
++                      <Button size="sm" variant="ghost" loading={busy === `none-${a.id}`} onClick={() => setPlacement(a, 'none', 'Removed from headline news.')}>Remove</Button>
++                    </li>
++                  ))}
++                </ul>
++                <div className="border-t border-line px-5 py-3">
++                  <Button size="sm" variant="ghost" loading={busy === 'clear-strip'} onClick={clearStrip}>
++                    Clear the whole strip
++                  </Button>
++                </div>
++              </>
+             )}
+           </Card>
+ 
+           <Card>
+-            <CardHead title="Published stories" note="Assign to the front page" />
+-            <ul className="divide-y divide-line">
+-              {rest.slice(0, 40).map((a) => (
+-                <li key={a.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+-                  <Link to={`/articles/${a.id}`} className="min-w-0 flex-1 font-bold text-ink hover:text-brand">{a.headline}</Link>
+-                  <Button size="sm" variant="navy" loading={busy === `main-${a.id}`} onClick={() => setPlacement(a, 'main', 'Set as main headline.')}>Main</Button>
+-                  <Button size="sm" variant="outline" loading={busy === `headline-${a.id}`} onClick={() => setPlacement(a, 'headline', 'Added to headline news.')}>Headline</Button>
+-                </li>
+-              ))}
+-            </ul>
++            <CardHead title="Published stories" note={`${filtered.length} of ${rest.length} stories`} />
++            <div className="flex flex-col gap-3 border-b border-line px-5 py-4 sm:flex-row sm:items-end">
++              <div className="relative min-w-[200px] flex-1">
++                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-off" />
++                <input
++                  value={q}
++                  onChange={(e) => applyFilter({ q: e.target.value })}
++                  placeholder="Search headlines, summaries, bylines…"
++                  aria-label="Search published stories"
++                  className="h-11 w-full border border-line-strong bg-paper pr-3 pl-10 outline-none focus:border-navy focus:ring-2 focus:ring-navy/20"
++                />
++              </div>
++              <Select label="Category" value={section} onChange={(e) => applyFilter({ section: e.target.value })} className="sm:w-44">
++                <option value="">All</option>
++                {(sections.data ?? []).map((s) => (
++                  <option key={s.slug} value={s.slug}>{s.label}</option>
++                ))}
++              </Select>
++            </div>
++            {rest.length === 0 ? (
++              <Empty icon={<Newspaper className="h-8 w-8" />} title="No published stories yet.">
++                Publish a story from the Articles page — it will show up here to feature on the front page.
++              </Empty>
++            ) : filtered.length === 0 ? (
++              <div className="flex flex-col items-center px-5 py-10 text-center">
++                <p className="text-[15px] font-bold text-ink">No stories match your search.</p>
++                <div className="mt-3">
++                  <Button size="sm" variant="outline" onClick={() => applyFilter({ q: '', section: '' })}>
++                    Clear filters
++                  </Button>
++                </div>
++              </div>
++            ) : (
++              <>
++                <ul className="divide-y divide-line">
++                  {shown.map((a) => (
++                    <li key={a.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
++                      <div className="min-w-0 flex-1">
++                        <Link to={`/articles/${a.id}`} className="block font-bold text-ink hover:text-brand">{a.headline}</Link>
++                        <p className="text-xs text-muted">
++                          {a.section && <span className="font-bold">{a.section}</span>} · {timeAgo(a.publish_at)} · by {a.author_name}
++                        </p>
++                      </div>
++                      <Button size="sm" variant="navy" loading={busy === `main-${a.id}`} onClick={() => setPlacement(a, 'main', 'Set as main headline.')}>Main</Button>
++                      <Button size="sm" variant="outline" loading={busy === `headline-${a.id}`} onClick={() => setPlacement(a, 'headline', 'Added to headline news.')}>Headline</Button>
++                    </li>
++                  ))}
++                </ul>
++                {remaining > 0 && (
++                  <div className="border-t border-line px-5 py-3">
++                    <Button size="sm" variant="outline" onClick={() => setVisible((v) => v + PAGE)}>
++                      Show {Math.min(PAGE, remaining)} more ({remaining} hidden)
++                    </Button>
++                  </div>
++                )}
++              </>
++            )}
+           </Card>
+         </div>
+       )}
+-- 
+2.39.5
+
