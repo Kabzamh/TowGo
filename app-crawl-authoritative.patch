@@ -1,0 +1,48 @@
+From 597eea4508fc4c8fe786de55b00ca7a2aec958d6 Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 01:45:37 +0000
+Subject: [PATCH] =?UTF-8?q?App:=20the=20CMS=20crawl=20line=20is=20authorit?=
+ =?UTF-8?q?ative=20=E2=80=94=20an=20empty=20newsroom=20line=20clears=20the?=
+ =?UTF-8?q?=20device=20line?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/lib/control.tsx | 4 +++-
+ src/lib/newsroom.ts | 4 +++-
+ 2 files changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/src/lib/control.tsx b/src/lib/control.tsx
+index 967b0ac..bf098a3 100644
+--- a/src/lib/control.tsx
++++ b/src/lib/control.tsx
+@@ -873,7 +873,9 @@ export function ControlProvider({ children }: { children: ReactNode }) {
+       ...(desk.contact.email ? { email: desk.contact.email } : {}),
+       ...(desk.contact.phone ? { phone: desk.contact.phone } : {}),
+       ...(desk.contact.ads_phone ? { adPhone: desk.contact.ads_phone } : {}),
+-      ...(desk.crawlMessage ? { crawlMessage: desk.crawlMessage } : {}),
++      // The crawl line is the CMS's to set: whenever the desk carries one —
++      // even an explicitly cleared '' — it wins over this device's own line.
++      ...(desk.crawlMessage !== null ? { crawlMessage: desk.crawlMessage } : {}),
+       ...(typeof desk.crawlEnabled === 'boolean' ? { crawlEnabled: desk.crawlEnabled } : {}),
+       ...(desk.crawlSpeed ? { crawlSpeed: desk.crawlSpeed } : {}),
+       adsOn: settings.adsOn && desk.adsEnabled,
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index 4b98876..11e124d 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -404,7 +404,9 @@ export async function loadNewsroom(): Promise<NewsroomDesk | null> {
+       ...(text(contact.phone, 30) ? { phone: text(contact.phone, 30) } : {}),
+       ...(text(contact.ads_phone, 30) ? { ads_phone: text(contact.ads_phone, 30) } : {}),
+     },
+-    crawlMessage: typeof crawl.message === 'string' && crawl.message.trim() ? crawl.message.trim() : null,
++    // Keep an explicitly empty CMS line as '' (not null) so the newsroom can
++    // clear the crawl everywhere; null means the payload carried no line.
++    crawlMessage: typeof crawl.message === 'string' ? crawl.message.trim() : null,
+     crawlEnabled: typeof crawl.enabled === 'boolean' ? crawl.enabled : null,
+     crawlSpeed:
+       crawl.speed === 'slow' || crawl.speed === 'normal' || crawl.speed === 'fast' ? crawl.speed : null,
+-- 
+2.39.5
+
