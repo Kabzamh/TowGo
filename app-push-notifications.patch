@@ -1,0 +1,398 @@
+From c0935f28c77902bc4ca9f90f183de5663f3060e4 Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 18:41:02 +0000
+Subject: [PATCH] App: Google-News-style push notifications for new stories
+
+---
+ public/sw.js                  |  44 +++++++++++
+ src/App.tsx                   |   2 +
+ src/components/PushPrompt.tsx | 144 ++++++++++++++++++++++++++++++++++
+ src/lib/newsroom.ts           |   4 +-
+ src/lib/pushNotify.ts         | 137 ++++++++++++++++++++++++++++++++
+ 5 files changed, 329 insertions(+), 2 deletions(-)
+ create mode 100644 public/sw.js
+ create mode 100644 src/components/PushPrompt.tsx
+ create mode 100644 src/lib/pushNotify.ts
+
+diff --git a/public/sw.js b/public/sw.js
+new file mode 100644
+index 0000000..8ece7c5
+--- /dev/null
++++ b/public/sw.js
+@@ -0,0 +1,44 @@
++/* 180NEWS service worker — the Google-News-style pop-up for new stories.
++   The push-notify edge function sends {title, body, url, icon, image, tag};
++   this worker turns it into a system notification and opens the story on
++   click (focusing an already-open tab instead of spawning a second one). */
++self.addEventListener('push', (event) => {
++  let payload = { title: '180NEWS', body: 'A new story was published', url: '/' }
++  try {
++    const data = event.data ? event.data.json() : {}
++    payload = { ...payload, ...data }
++  } catch (err) {
++    /* non-JSON push: keep the defaults so readers still see something */
++  }
++  const options = {
++    body: String(payload.body || '').slice(0, 240),
++    icon: payload.icon || '/icons/icon-192.png',
++    badge: '/icons/icon-192.png',
++    tag: payload.tag || '180news',
++    renotify: true,
++    data: { url: payload.url || '/' },
++  }
++  if (payload.image) options.image = String(payload.image)
++  event.waitUntil(
++    self.registration.showNotification(String(payload.title || '180NEWS').slice(0, 160), options),
++  )
++})
++
++self.addEventListener('notificationclick', (event) => {
++  event.notification.close()
++  const url = (event.notification.data && event.notification.data.url) || '/'
++  event.waitUntil(
++    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
++      for (const client of list) {
++        if ('focus' in client) {
++          if ('navigate' in client) client.navigate(url)
++          return client.focus()
++        }
++      }
++      return self.clients.openWindow(url)
++    }),
++  )
++})
++
++self.addEventListener('install', () => self.skipWaiting())
++self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
+diff --git a/src/App.tsx b/src/App.tsx
+index 92c5a61..081164b 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -4,6 +4,7 @@ import { AdminGate } from './components/AdminGate'
+ import { BottomTabs, Footer, NewStoriesPill } from './components/Chrome'
+ import { FestiveRibbon } from './components/Christmas'
+ import { DemographicsPrompt } from './components/DemographicsPrompt'
++import { PushPrompt } from './components/PushPrompt'
+ import { Header } from './components/Header'
+ import { AuthProvider } from './lib/auth'
+ import { ControlProvider } from './lib/control'
+@@ -91,6 +92,7 @@ function Shell() {
+       <Footer />
+       <BottomTabs />
+       <DemographicsPrompt />
++      <PushPrompt />
+     </div>
+   )
+ }
+diff --git a/src/components/PushPrompt.tsx b/src/components/PushPrompt.tsx
+new file mode 100644
+index 0000000..9bb017a
+--- /dev/null
++++ b/src/components/PushPrompt.tsx
+@@ -0,0 +1,144 @@
++import { useEffect, useState } from 'react'
++import { demographicsDone } from '../lib/demographics'
++import {
++  enablePushNotifications,
++  ensurePushSubscription,
++  markPushDismissed,
++  pushDismissed,
++  pushPermission,
++} from '../lib/pushNotify'
++
++/**
++ * Notification opt-in card, styled like the Google News ask: floats above
++ * the page, never blocks browsing. Waits until the demographics card has
++ * had its turn (both share the bottom slot), then offers the browser's
++ * native permission pop-up. "Not now" hides it for a month; readers who
++ * already granted are silently re-subscribed instead of nagged.
++ */
++export function PushPrompt() {
++  const [open, setOpen] = useState(false)
++  const [raised, setRaised] = useState(false)
++  const [busy, setBusy] = useState(false)
++  const [granted, setGranted] = useState(false)
++
++  useEffect(() => {
++    const permission = pushPermission()
++    if (permission === 'granted') {
++      void ensurePushSubscription()
++      return
++    }
++    if (permission !== 'default' || pushDismissed()) return
++    let cancelled = false
++    const maybeOpen = (force = false) => {
++      if (cancelled || pushDismissed() || open) return
++      if (pushPermission() !== 'default') return
++      // The demographics card owns the bottom slot first; after the force
++      // delay we stack above it instead of waiting forever for an answer.
++      const waitingOnDemographics = !demographicsDone()
++      if (waitingOnDemographics && !force) return
++      setRaised(waitingOnDemographics)
++      setOpen(true)
++    }
++    const delay = window.setTimeout(() => maybeOpen(), 8_000)
++    const forceDelay = window.setTimeout(() => maybeOpen(true), 45_000)
++    const poll = window.setInterval(() => maybeOpen(), 1_500)
++    return () => {
++      cancelled = true
++      window.clearTimeout(delay)
++      window.clearTimeout(forceDelay)
++      window.clearInterval(poll)
++    }
++    // `open` intentionally omitted: the guards inside maybeOpen are enough
++    // and re-running the effect would restart the timers.
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [])
++
++  function dismiss() {
++    markPushDismissed()
++    setOpen(false)
++  }
++
++  async function allow() {
++    if (busy) return
++    setBusy(true)
++    const result = await enablePushNotifications()
++    setBusy(false)
++    if (result === 'granted') {
++      setGranted(true)
++      window.setTimeout(() => setOpen(false), 1_800)
++    } else if (result === 'denied') {
++      // The browser itself said no — asking again this month is pointless.
++      markPushDismissed()
++      setOpen(false)
++    } else {
++      // Unsupported or the newsroom was unreachable: close without the
++      // dismiss flag so a later visit can offer it again.
++      setOpen(false)
++    }
++  }
++
++  if (!open) return null
++
++  return (
++    <div
++      className={`pointer-events-none fixed inset-x-0 z-50 flex justify-center px-3 ${
++        raised ? 'bottom-44' : 'bottom-0 pb-3 sm:pb-4'
++      }`}
++    >
++      <div
++        role="dialog"
++        aria-label="Enable news notifications"
++        className="pointer-events-auto w-full max-w-3xl rounded-xl border border-line bg-paper/95 p-4 shadow-[0_-8px_30px_rgba(15,23,42,0.18)] backdrop-blur"
++      >
++        <div className="flex items-start gap-3">
++          <img
++            src="/icons/icon-192.png"
++            alt=""
++            width={40}
++            height={40}
++            className="mt-0.5 h-10 w-10 shrink-0 rounded-lg"
++          />
++          <div className="min-w-0 flex-1">
++            <p className="font-serif text-base font-bold text-ink">
++              {granted ? 'Notifications are on' : 'Never miss a breaking story'}
++            </p>
++            <p className="mt-0.5 text-xs leading-relaxed text-muted">
++              {granted
++                ? "You're all set — we'll pop up the moment 180NEWS publishes."
++                : 'Get a pop-up the instant we publish — the Google News way. Only breaking stories, no spam.'}
++            </p>
++            {!granted && (
++              <div className="mt-3 flex flex-wrap items-center gap-2">
++                <button
++                  type="button"
++                  onClick={allow}
++                  disabled={busy}
++                  className="rounded-lg bg-navy px-4 py-2 text-sm font-bold text-white hover:bg-navy-deep disabled:opacity-60"
++                >
++                  {busy ? 'Asking…' : 'Enable notifications'}
++                </button>
++                <button
++                  type="button"
++                  onClick={dismiss}
++                  className="rounded-lg px-3 py-2 text-sm font-bold text-muted hover:bg-ink/10 hover:text-ink"
++                >
++                  Not now
++                </button>
++              </div>
++            )}
++          </div>
++          {!granted && (
++            <button
++              type="button"
++              onClick={dismiss}
++              aria-label="Dismiss notification prompt"
++              className="shrink-0 rounded-lg px-2 py-1 text-lg leading-none text-muted hover:bg-ink/10 hover:text-ink"
++            >
++              ✕
++            </button>
++          )}
++        </div>
++      </div>
++    </div>
++  )
++}
+diff --git a/src/lib/newsroom.ts b/src/lib/newsroom.ts
+index 33226b3..7ef6149 100644
+--- a/src/lib/newsroom.ts
++++ b/src/lib/newsroom.ts
+@@ -20,9 +20,9 @@ import type { MediaRef, SectionId } from './feed/types'
+ /** Supabase project behind the newsroom (public endpoints only). */
+ const PROJECT = 'javkaoplhtexqslyphqe'
+ const EDGE = `https://${PROJECT}.supabase.co/functions/v1/newsroom-public`
+-const REST = `https://${PROJECT}.supabase.co/rest/v1`
++export const REST = `https://${PROJECT}.supabase.co/rest/v1`
+ /** The legacy anon key: a public credential by design, safe in browser code. */
+-const ANON_KEY =
++export const ANON_KEY =
+   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imphdmthb3BsaHRleHFzbHlwaHFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAxNTYwNTIsImV4cCI6MjEwNTczMjA1Mn0.hQohGkYy6f6UcYd8oNuaU29iRfxljrF0zDG5xqJSXEM'
+ /** Where the CMS serves its own images from; some stories store root-relative paths. */
+ const CMS_ORIGIN = 'https://cms.180news.co.za'
+diff --git a/src/lib/pushNotify.ts b/src/lib/pushNotify.ts
+new file mode 100644
+index 0000000..173cb76
+--- /dev/null
++++ b/src/lib/pushNotify.ts
+@@ -0,0 +1,137 @@
++/**
++ * Google-News-style web push for 180NEWS: registers the service worker,
++ * drives the browser's permission pop-up from the in-app prompt, and stores
++ * the subscription in the newsroom through the staff-safe
++ * newsroom_push_subscribe RPC (the push table itself is not readable or
++ * writable from the browser). The VAPID public key is public by design —
++ * the private key lives only in the push-notify edge function's secrets.
++ */
++import { ANON_KEY, REST } from './newsroom'
++
++const VAPID_PUBLIC_KEY =
++  'BKN66lQ9mOSOWV9HfI1o_TqbRzTnMpwvyYa4u7JWDOcZxZqBqDcgX3H7rMzBrCYsSPX6zQ-5CMKmRlOobabA1BA'
++const DISMISS_KEY = 'tg_push_dismissed_at'
++const DISMISS_DAYS = 30
++
++export function pushSupported(): boolean {
++  return (
++    typeof window !== 'undefined' &&
++    'Notification' in window &&
++    'serviceWorker' in navigator &&
++    'PushManager' in window
++  )
++}
++
++/** 'unsupported' outside secure contexts / old browsers. */
++export function pushPermission(): NotificationPermission | 'unsupported' {
++  if (!pushSupported()) return 'unsupported'
++  return Notification.permission
++}
++
++/** "Not now" hides the card for a month (browsers forbid instant re-prompts). */
++export function pushDismissed(): boolean {
++  try {
++    const at = Number(localStorage.getItem(DISMISS_KEY) || '0')
++    if (!at) return false
++    return Date.now() - at < DISMISS_DAYS * 86_400_000
++  } catch {
++    return false
++  }
++}
++
++export function markPushDismissed(): void {
++  try {
++    localStorage.setItem(DISMISS_KEY, String(Date.now()))
++  } catch {
++    /* private mode: fall back to the browser's own remembered choice */
++  }
++}
++
++function urlBase64ToUint8Array(base64String: string): Uint8Array {
++  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
++  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
++  const raw = atob(base64)
++  const output = new Uint8Array(raw.length)
++  for (let i = 0; i < raw.length; i++) output[i] = raw.charCodeAt(i)
++  return output
++}
++
++async function saveSubscription(subscription: PushSubscription): Promise<boolean> {
++  const json = subscription.toJSON()
++  if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) return false
++  const controller = new AbortController()
++  const timer = window.setTimeout(() => controller.abort(), 9_000)
++  try {
++    const res = await fetch(`${REST}/rpc/newsroom_push_subscribe`, {
++      method: 'POST',
++      headers: {
++        Accept: 'application/json',
++        'Content-Type': 'application/json',
++        apikey: ANON_KEY,
++        Authorization: `Bearer ${ANON_KEY}`,
++      },
++      body: JSON.stringify({
++        p_endpoint: json.endpoint,
++        p_p256dh: json.keys.p256dh,
++        p_auth: json.keys.auth,
++        p_ua: navigator.userAgent.slice(0, 300),
++      }),
++      signal: controller.signal,
++    })
++    if (!res.ok) return false
++    return (await res.json().catch(() => null)) === true
++  } finally {
++    window.clearTimeout(timer)
++  }
++}
++
++/**
++ * Ask for permission (the native pop-up), subscribe this device, and record
++ * the subscription. Returns the resulting permission state, or 'error' when
++ * the browser granted but the newsroom could not be reached (the reader can
++ * retry — nothing is marked dismissed on failure).
++ */
++export async function enablePushNotifications(): Promise<
++  NotificationPermission | 'unsupported' | 'error'
++> {
++  if (!pushSupported()) return 'unsupported'
++  try {
++    const permission = await Notification.requestPermission()
++    if (permission !== 'granted') return permission
++    const registration = await navigator.serviceWorker.register('/sw.js')
++    await navigator.serviceWorker.ready
++    let subscription = await registration.pushManager.getSubscription()
++    if (!subscription) {
++      subscription = await registration.pushManager.subscribe({
++        userVisibleOnly: true,
++        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) as BufferSource,
++      })
++    }
++    const saved = await saveSubscription(subscription)
++    return saved ? 'granted' : 'error'
++  } catch {
++    return 'error'
++  }
++}
++
++/**
++ * Silent heal for readers who already granted: make sure the worker is
++ * registered and the newsroom knows the subscription (the upsert refreshes
++ * last_seen). Never shows any UI.
++ */
++export async function ensurePushSubscription(): Promise<void> {
++  if (!pushSupported() || Notification.permission !== 'granted') return
++  try {
++    const registration = await navigator.serviceWorker.register('/sw.js')
++    let subscription = await registration.pushManager.getSubscription()
++    if (!subscription) {
++      subscription = await registration.pushManager.subscribe({
++        userVisibleOnly: true,
++        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) as BufferSource,
++      })
++    }
++    await saveSubscription(subscription)
++  } catch {
++    /* best effort: the next page load retries */
++  }
++}
+-- 
+2.39.5
+
