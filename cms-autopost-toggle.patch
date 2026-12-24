@@ -1,0 +1,98 @@
+From a32eabedbeaed3a5675d11901906926d57a13ae3 Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 02:18:26 +0000
+Subject: [PATCH] CMS: on/off toggle for auto-posting new articles
+
+---
+ src/lib/newsroomReadPreview.ts |  9 +++++++++
+ src/pages/Social.tsx           | 33 ++++++++++++++++++++++++++++++++-
+ 2 files changed, 41 insertions(+), 1 deletion(-)
+
+diff --git a/src/lib/newsroomReadPreview.ts b/src/lib/newsroomReadPreview.ts
+index f3c422b..64db416 100644
+--- a/src/lib/newsroomReadPreview.ts
++++ b/src/lib/newsroomReadPreview.ts
+@@ -547,6 +547,15 @@ export async function newsroomReadPreview(
+     return { status: 405, body: { error: 'Method not allowed.' } };
+   }
+ 
++  if (url.pathname === '/api/social/autopost') {
++    if (method === 'GET') return rpc('newsroom_social_autopost_prefs');
++    if (method === 'POST') {
++      const p = (payload ?? {}) as Record<string, unknown>;
++      return rpc('newsroom_social_autopost_set', { p_enabled: p.enabled === true || p.enabled === 'true' });
++    }
++    return { status: 405, body: { error: 'Method not allowed.' } };
++  }
++
+   // --------------------------------------------------------------- settings
+   if (url.pathname === '/api/settings') {
+     if (url.searchParams.get('resource') === 'homepage') {
+diff --git a/src/pages/Social.tsx b/src/pages/Social.tsx
+index ea02dde..d972fb3 100644
+--- a/src/pages/Social.tsx
++++ b/src/pages/Social.tsx
+@@ -3,7 +3,7 @@ import { Plus, Share2, Trash2 } from 'lucide-react';
+ import { useApi } from '../hooks/useApi';
+ import { api, errMsg } from '../lib/api';
+ import {
+-  PageHeader, Card, CardHead, Button, Input, TextArea, Badge, Spinner, ErrorBox, Toast, Empty, fmtDate,
++  PageHeader, Card, CardHead, Button, Input, TextArea, Badge, Spinner, ErrorBox, Toast, Empty, Toggle, fmtDate,
+ } from '../components/ui';
+ 
+ type Platform = 'facebook' | 'instagram' | 'x';
+@@ -83,6 +83,7 @@ function statusTone(status: SocialAccount['status']): string {
+ export default function Social() {
+   const accounts = useApi<SocialAccount[]>(() => api('/api/social/accounts'), []);
+   const posts = useApi<SocialPost[]>(() => api('/api/social/posts'), []);
++  const autopost = useApi<{ enabled: boolean }>(() => api('/api/social/autopost'), []);
+ 
+   const [toast, setToast] = useState('');
+   const [busy, setBusy] = useState<string | null>(null);
+@@ -244,6 +245,17 @@ export default function Social() {
+     }
+   };
+ 
++  const flipAutopost = async () => {
++    const next = !(autopost.data?.enabled ?? true);
++    try {
++      await api('/api/social/autopost', { method: 'POST', body: { enabled: next } });
++      autopost.setData({ enabled: next });
++      setToast(next ? 'Auto-posting is on — new articles will post automatically.' : 'Auto-posting is off.');
++    } catch (err) {
++      setToast(errMsg(err));
++    }
++  };
++
+   const xLength = content.length + (link ? link.length + 1 : 0);
+   const postList = posts.data ?? [];
+ 
+@@ -299,6 +311,25 @@ export default function Social() {
+         </p>
+       </Card>
+ 
++      <Card>
++        <CardHead
++          title="Auto-posting"
++          note="When on, every newly published article is posted to your connected accounts automatically — headline, story link, hero image, plus the YouTube link or video when the story has one."
++        />
++        {autopost.error && <ErrorBox message={autopost.error} />}
++        <div className="flex flex-wrap items-center justify-between gap-4">
++          <Toggle
++            label={autopost.data?.enabled ?? true ? 'Auto-post new articles' : 'Auto-post new articles (off)'}
++            checked={autopost.data?.enabled ?? true}
++            disabled={autopost.loading || !autopost.data}
++            onChange={() => void flipAutopost()}
++          />
++          <span className="text-sm text-muted">
++            {connected.length} account{connected.length === 1 ? '' : 's'} connected
++          </span>
++        </div>
++      </Card>
++
+       <div className="grid gap-4 md:grid-cols-3">
+         {ORDER.map((platform) => {
+           const meta = PLATFORM_META[platform];
+-- 
+2.39.5
+
