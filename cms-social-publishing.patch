@@ -1,0 +1,600 @@
+From 0e51a6b60165a7f39c90dfe3565ecc5b7f6a4ae0 Mon Sep 17 00:00:00 2001
+From: Kabzamh <173002766+Kabzamh@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 01:41:06 +0000
+Subject: [PATCH] =?UTF-8?q?CMS:=20Social=20media=20page=20=E2=80=94=20conn?=
+ =?UTF-8?q?ect=20accounts=20(FB/IG/X),=20compose=20with=20now/schedule,=20?=
+ =?UTF-8?q?history=20with=20per-account=20results?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/App.tsx                    |   2 +
+ src/components/Layout.tsx      |   2 +
+ src/lib/newsroomReadPreview.ts |  30 ++
+ src/pages/Social.tsx           | 492 +++++++++++++++++++++++++++++++++
+ 4 files changed, 526 insertions(+)
+ create mode 100644 src/pages/Social.tsx
+
+diff --git a/src/App.tsx b/src/App.tsx
+index 036d3ac..c5d0503 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -20,6 +20,7 @@ import Analytics from './pages/Analytics';
+ import Reports from './pages/Reports';
+ import Logs from './pages/Logs';
+ import Settings from './pages/Settings';
++import Social from './pages/Social';
+ import Users from './pages/Users';
+ import Account from './pages/Account';
+ import Notifications from './pages/Notifications';
+@@ -79,6 +80,7 @@ export default function App() {
+             <Route path="analytics" element={<Analytics />} />
+             <Route path="reports" element={<Reports />} />
+             <Route path="records" element={<Logs />} />
++            <Route path="social" element={<Social />} />
+             <Route path="settings" element={<Settings />} />
+             <Route path="users" element={<Users />} />
+             <Route path="account" element={<Account />} />
+diff --git a/src/components/Layout.tsx b/src/components/Layout.tsx
+index 43aa0b6..960abc6 100644
+--- a/src/components/Layout.tsx
++++ b/src/components/Layout.tsx
+@@ -12,6 +12,7 @@ import {
+   Home,
+   Megaphone,
+   BarChart3,
++  Share2,
+   Settings,
+   UserCog,
+   User,
+@@ -80,6 +81,7 @@ const nav = [
+       { to: '/ads', label: 'Ads control', icon: Megaphone, roles: ['owner', 'editor'] as const },
+       { to: '/analytics', label: 'Analytics', icon: BarChart3 },
+       { to: '/reports', label: 'Reports', icon: ChartColumn, roles: ['owner', 'editor'] as const },
++      { to: '/social', label: 'Social media', icon: Share2, roles: ['owner', 'editor'] as const },
+       { to: '/settings', label: 'Settings', icon: Settings, roles: ['owner', 'editor'] as const },
+     ],
+   },
+diff --git a/src/lib/newsroomReadPreview.ts b/src/lib/newsroomReadPreview.ts
+index 5e773f4..f3c422b 100644
+--- a/src/lib/newsroomReadPreview.ts
++++ b/src/lib/newsroomReadPreview.ts
+@@ -517,6 +517,36 @@ export async function newsroomReadPreview(
+     }
+   }
+ 
++  // ---------------------------------------------------------------- social
++  if (url.pathname === '/api/social/accounts') {
++    if (method === 'GET') return rpc('newsroom_social_accounts_read');
++    if (method === 'POST') {
++      const p = (payload ?? {}) as Record<string, unknown>;
++      if (p.action === 'disconnect') return rpc('newsroom_social_account_disconnect', { p_id: Number(p.id) });
++      return rpc('newsroom_social_account_save', {
++        p_platform: String(p.platform ?? ''),
++        p_patch: (p.patch ?? {}) as Record<string, unknown>,
++      });
++    }
++    return { status: 405, body: { error: 'Method not allowed.' } };
++  }
++  if (url.pathname === '/api/social/posts') {
++    if (method === 'GET') return rpc('newsroom_social_posts_read');
++    if (method === 'POST') {
++      const p = (payload ?? {}) as Record<string, unknown>;
++      if (p.action === 'cancel') return rpc('newsroom_social_post_cancel', { p_id: Number(p.id) });
++      const ids = Array.isArray(p.account_ids) ? (p.account_ids as unknown[]).map(Number) : [];
++      return rpc('newsroom_social_post_create', {
++        p_content: String(p.content ?? ''),
++        p_link: String(p.link ?? ''),
++        p_image_url: String(p.image_url ?? ''),
++        p_account_ids: ids,
++        p_schedule_at: p.schedule_at ? String(p.schedule_at) : null,
++      });
++    }
++    return { status: 405, body: { error: 'Method not allowed.' } };
++  }
++
+   // --------------------------------------------------------------- settings
+   if (url.pathname === '/api/settings') {
+     if (url.searchParams.get('resource') === 'homepage') {
+diff --git a/src/pages/Social.tsx b/src/pages/Social.tsx
+new file mode 100644
+index 0000000..ea02dde
+--- /dev/null
++++ b/src/pages/Social.tsx
+@@ -0,0 +1,492 @@
++import { useEffect, useState } from 'react';
++import { Plus, Share2, Trash2 } from 'lucide-react';
++import { useApi } from '../hooks/useApi';
++import { api, errMsg } from '../lib/api';
++import {
++  PageHeader, Card, CardHead, Button, Input, TextArea, Badge, Spinner, ErrorBox, Toast, Empty, fmtDate,
++} from '../components/ui';
++
++type Platform = 'facebook' | 'instagram' | 'x';
++
++type SocialAccount = {
++  id: number;
++  platform: Platform;
++  name: string;
++  handle: string;
++  status: 'pending' | 'connected' | 'error';
++  last_error?: string | null;
++  verified_at?: string | null;
++  page_id?: string | null;
++  ig_user_id?: string | null;
++  user_id?: string | null;
++};
++
++type SocialPost = {
++  id: number;
++  data: {
++    content: string;
++    link?: string | null;
++    image_url?: string | null;
++    accounts: number[];
++    schedule_at?: string | null;
++    status: 'queued' | 'sending' | 'sent' | 'partial' | 'failed' | 'cancelled';
++    results?: Array<{ account: number; platform: string; ok: boolean; detail: string }> | null;
++    sent_at?: string | null;
++  };
++  created_at: string;
++};
++
++const PLATFORM_META: Record<
++  Platform,
++  { label: string; idLabel?: string; idField?: 'page_id' | 'ig_user_id'; idPlaceholder?: string; note: string; needsImage?: boolean }
++> = {
++  facebook: {
++    label: 'Facebook Page',
++    idLabel: 'Page ID',
++    idField: 'page_id',
++    idPlaceholder: 'e.g. 61577988715628',
++    note: 'In Meta’s Graph API explorer, pick your Page and generate a long-lived Page access token with pages_manage_posts and pages_read_engagement, then paste it here with the Page ID.',
++  },
++  instagram: {
++    label: 'Instagram',
++    idLabel: 'Instagram user ID',
++    idField: 'ig_user_id',
++    idPlaceholder: 'Numeric IG business account ID',
++    note: 'A token with instagram_content_publish, for a Business or Creator profile linked to your Facebook Page. Instagram posts always need an image.',
++    needsImage: true,
++  },
++  x: {
++    label: 'X (Twitter)',
++    note: 'An OAuth 2.0 user token with tweet.write and users.read from the X developer portal. Posts are limited to 280 characters.',
++  },
++};
++
++const ORDER: Platform[] = ['facebook', 'instagram', 'x'];
++
++const POST_TONES: Record<string, string> = {
++  queued: 'scheduled',
++  sending: 'review',
++  sent: 'published',
++  partial: 'draft',
++  failed: 'hidden',
++  cancelled: 'wash',
++};
++
++const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
++
++function statusTone(status: SocialAccount['status']): string {
++  if (status === 'connected') return 'published';
++  if (status === 'error') return 'hidden';
++  return 'scheduled';
++}
++
++export default function Social() {
++  const accounts = useApi<SocialAccount[]>(() => api('/api/social/accounts'), []);
++  const posts = useApi<SocialPost[]>(() => api('/api/social/posts'), []);
++
++  const [toast, setToast] = useState('');
++  const [busy, setBusy] = useState<string | null>(null);
++  const [form, setForm] = useState<Record<Platform, { token: string; id: string }>>({
++    facebook: { token: '', id: '' },
++    instagram: { token: '', id: '' },
++    x: { token: '', id: '' },
++  });
++
++  const [content, setContent] = useState('');
++  const [link, setLink] = useState('');
++  const [image, setImage] = useState('');
++  const [picked, setPicked] = useState<number[]>([]);
++  const [mode, setMode] = useState<'now' | 'schedule'>('now');
++  const [when, setWhen] = useState('');
++  const [composeError, setComposeError] = useState('');
++  const [sending, setSending] = useState(false);
++  const [minWhen, setMinWhen] = useState('');
++
++  const rows = accounts.data ?? [];
++  const connected = rows.filter((a) => a.status === 'connected');
++
++  useEffect(() => {
++    if (!toast) return;
++    const t = setTimeout(() => setToast(''), 4000);
++    return () => clearTimeout(t);
++  }, [toast]);
++
++  const connect = async (platform: Platform) => {
++    const meta = PLATFORM_META[platform];
++    const f = form[platform];
++    if (!f.token.trim()) {
++      setToast(`Paste the ${meta.label} access token first.`);
++      return;
++    }
++    if (meta.idField && !f.id.trim()) {
++      setToast(`${meta.idLabel} is required.`);
++      return;
++    }
++    setBusy(platform);
++    setToast('');
++    try {
++      const patch: Record<string, string> = { token: f.token.trim() };
++      if (meta.idField) patch[meta.idField] = f.id.trim();
++      await api('/api/social/accounts', { method: 'POST', body: { platform, patch } });
++      // The edge function verifies the token asynchronously; poll for the verdict.
++      let verdict: SocialAccount | null = null;
++      let fresh: SocialAccount[] = rows;
++      for (let i = 0; i < 8; i += 1) {
++        await sleep(1500);
++        fresh = await api<SocialAccount[]>('/api/social/accounts');
++        verdict = fresh.find((a) => a.platform === platform) ?? null;
++        if (verdict && verdict.status !== 'pending') break;
++      }
++      accounts.setData(fresh);
++      if (!verdict || verdict.status === 'pending') {
++        setToast('Still checking the token — refresh in a moment.');
++      } else if (verdict.status === 'connected') {
++        setToast(`${verdict.name || meta.label} connected.`);
++        setForm((s) => ({ ...s, [platform]: { token: '', id: '' } }));
++      } else {
++        setToast(`Could not connect: ${verdict.last_error || 'unknown error'}`);
++      }
++      await posts.reload();
++    } catch (err) {
++      setToast(errMsg(err));
++    } finally {
++      setBusy(null);
++    }
++  };
++
++  const disconnect = async (account: SocialAccount) => {
++    if (!window.confirm(`Disconnect ${account.name || PLATFORM_META[account.platform].label}?`)) return;
++    try {
++      await api('/api/social/accounts', { method: 'POST', body: { action: 'disconnect', id: account.id } });
++      setToast('Account disconnected.');
++      await accounts.reload();
++    } catch (err) {
++      setToast(errMsg(err));
++    }
++  };
++
++  const togglePick = (id: number) => {
++    setPicked((s) => (s.includes(id) ? s.filter((n) => n !== id) : [...s, id]));
++    setComposeError('');
++  };
++
++  const submitPost = async () => {
++    setComposeError('');
++    if (!content.trim()) {
++      setComposeError('Write the post text first.');
++      return;
++    }
++    if (picked.length === 0) {
++      setComposeError('Choose at least one connected account.');
++      return;
++    }
++    const chosen = rows.filter((a) => picked.includes(a.id));
++    if (chosen.some((a) => a.status !== 'connected')) {
++      setComposeError('Every selected account must be connected first.');
++      return;
++    }
++    const fullText = content.trim() + (link.trim() ? `\n${link.trim()}` : '');
++    if (chosen.some((a) => a.platform === 'x') && fullText.length > 280) {
++      setComposeError(`X posts are limited to 280 characters — this is ${fullText.length}. Shorten it or remove X from the selection.`);
++      return;
++    }
++    if (chosen.some((a) => a.platform === 'instagram') && !image.trim()) {
++      setComposeError('Instagram needs an image URL on this post.');
++      return;
++    }
++    let scheduleAt: string | null = null;
++    if (mode === 'schedule') {
++      if (!when) {
++        setComposeError('Pick a date and time to schedule for.');
++        return;
++      }
++      const ts = new Date(when).getTime();
++      if (!Number.isFinite(ts) || ts < Date.now() + 60_000) {
++        setComposeError('The schedule time must be at least a minute away.');
++        return;
++      }
++      scheduleAt = new Date(ts).toISOString();
++    }
++    setSending(true);
++    try {
++      await api('/api/social/posts', {
++        method: 'POST',
++        body: {
++          content: content.trim(),
++          link: link.trim(),
++          image_url: image.trim(),
++          account_ids: picked,
++          schedule_at: scheduleAt,
++        },
++      });
++      setToast(scheduleAt ? 'Post scheduled.' : 'Post queued — sending shortly.');
++      setContent('');
++      setLink('');
++      setImage('');
++      setPicked([]);
++      setMode('now');
++      setWhen('');
++      await posts.reload();
++    } catch (err) {
++      setComposeError(errMsg(err));
++    } finally {
++      setSending(false);
++    }
++  };
++
++  const cancelPost = async (post: SocialPost) => {
++    try {
++      await api('/api/social/posts', { method: 'POST', body: { action: 'cancel', id: post.id } });
++      setToast('Scheduled post cancelled.');
++      await posts.reload();
++    } catch (err) {
++      setToast(errMsg(err));
++    }
++  };
++
++  const xLength = content.length + (link ? link.length + 1 : 0);
++  const postList = posts.data ?? [];
++
++  return (
++    <div className="space-y-6">
++      <PageHeader
++        eyebrow="Site"
++        title="Social media"
++        description="Connect your Facebook, Instagram and X accounts, then publish now or schedule from one place."
++      />
++      {accounts.error && <ErrorBox message={accounts.error} />}
++
++      <Card>
++        <CardHead
++          title="Connected accounts"
++          note="Access tokens are stored encrypted-side in the database and never shown again after saving."
++        />
++        {accounts.loading ? (
++          <Spinner />
++        ) : rows.length === 0 ? (
++          <Empty icon={<Share2 />} title="No accounts connected yet">
++            Paste an access token below to connect your Page, Instagram profile or X account.
++          </Empty>
++        ) : (
++          <ul className="space-y-3">
++            {rows.map((account) => (
++              <li key={account.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-white px-4 py-3">
++                <div className="min-w-0 flex-1">
++                  <div className="flex flex-wrap items-center gap-2">
++                    <span className="font-semibold text-ink">{PLATFORM_META[account.platform].label}</span>
++                    <Badge tone={statusTone(account.status)}>
++                      {account.status === 'connected' ? 'Connected' : account.status === 'error' ? 'Error' : 'Checking…'}
++                    </Badge>
++                  </div>
++                  <div className="mt-0.5 text-sm text-muted">
++                    {account.name || '—'}
++                    {account.handle ? ` · ${account.handle}` : ''}
++                    {account.verified_at ? ` · verified ${fmtDate(account.verified_at)}` : ''}
++                  </div>
++                  {account.status === 'error' && account.last_error && (
++                    <div className="mt-1 text-sm text-brand">{account.last_error}</div>
++                  )}
++                </div>
++                <Button variant="outline" size="sm" onClick={() => void disconnect(account)}>
++                  Disconnect
++                </Button>
++              </li>
++            ))}
++          </ul>
++        )}
++        <p className="mt-3 rounded-lg bg-navy-tint px-3 py-2 text-sm text-navy">
++          WhatsApp Channels have no posting API — share there from the WhatsApp app itself.
++        </p>
++      </Card>
++
++      <div className="grid gap-4 md:grid-cols-3">
++        {ORDER.map((platform) => {
++          const meta = PLATFORM_META[platform];
++          const existing = rows.find((a) => a.platform === platform);
++          const f = form[platform];
++          return (
++            <Card key={platform}>
++              <CardHead title={meta.label} />
++              {existing && existing.status === 'connected' ? (
++                <p className="text-sm text-muted">
++                  Connected as {existing.name || existing.handle || 'account'}. Reconnect below to swap the token.
++                </p>
++              ) : null}
++              <div className="space-y-3">
++                {meta.idLabel && (
++                  <Input
++                    label={meta.idLabel}
++                    placeholder={meta.idPlaceholder}
++                    value={f.id}
++                    onChange={(e) => setForm((s) => ({ ...s, [platform]: { ...f, id: e.target.value } }))}
++                  />
++                )}
++                <Input
++                  label="Access token"
++                  type="password"
++                  placeholder={platform === 'x' ? 'OAuth 2.0 user token' : 'Long-lived Page token'}
++                  value={f.token}
++                  onChange={(e) => setForm((s) => ({ ...s, [platform]: { ...f, token: e.target.value } }))}
++                />
++                <p className="text-xs leading-relaxed text-muted">{meta.note}</p>
++                <Button loading={busy === platform} onClick={() => void connect(platform)} className="w-full">
++                  {existing ? 'Reconnect' : 'Connect'}
++                </Button>
++              </div>
++            </Card>
++          );
++        })}
++      </div>
++
++      <Card>
++        <CardHead title="Compose a post" note="The same text goes to every selected account; Instagram adds the image, X keeps it under 280 characters." />
++        <div className="space-y-4">
++          <TextArea
++            label="Post text"
++            rows={4}
++            maxLength={2800}
++            placeholder="What’s happening?"
++            value={content}
++            onChange={(e) => {
++              setContent(e.target.value);
++              setComposeError('');
++            }}
++            hint={`${content.length} / 2800 characters`}
++          />
++          <div className="grid gap-4 md:grid-cols-2">
++            <Input
++              label="Link (optional)"
++              type="url"
++              placeholder="https://www.180news.co.za/…"
++              value={link}
++              onChange={(e) => setLink(e.target.value)}
++              hint="Adds the story URL to the post."
++            />
++            <Input
++              label="Image URL (optional)"
++              type="url"
++              placeholder="https://…/photo.jpg"
++              value={image}
++              onChange={(e) => setImage(e.target.value)}
++              hint="Required for Instagram; used as the photo for Facebook."
++            />
++          </div>
++
++          <div>
++            <div className="text-sm font-medium text-body">Accounts</div>
++            {connected.length === 0 ? (
++              <p className="mt-2 text-sm text-muted">Connect an account above to start posting.</p>
++            ) : (
++              <div className="mt-2 flex flex-wrap gap-2">
++                {connected.map((account) => {
++                  const on = picked.includes(account.id);
++                  return (
++                    <button
++                      key={account.id}
++                      type="button"
++                      onClick={() => togglePick(account.id)}
++                      className={`rounded-full border px-3 py-1.5 text-sm font-medium transition ${
++                        on ? 'border-navy bg-navy text-white' : 'border-line bg-white text-body hover:border-navy/40'
++                      }`}
++                    >
++                      {PLATFORM_META[account.platform].label}
++                      {account.handle ? ` ${account.handle}` : ''}
++                    </button>
++                  );
++                })}
++              </div>
++            )}
++          </div>
++
++          <div className="flex flex-wrap items-end gap-4">
++            <div className="flex gap-2">
++              <Button variant={mode === 'now' ? 'primary' : 'outline'} size="sm" onClick={() => setMode('now')}>
++                Post now
++              </Button>
++              <Button variant={mode === 'schedule' ? 'primary' : 'outline'} size="sm" onClick={() => { setMode('schedule'); setMinWhen(new Date(Date.now() + 120_000).toISOString().slice(0, 16)); }}>
++                Schedule
++              </Button>
++            </div>
++            {mode === 'schedule' && (
++              <Input
++                label="Send at"
++                type="datetime-local"
++                min={minWhen}
++                value={when}
++                onChange={(e) => setWhen(e.target.value)}
++                className="w-56"
++              />
++            )}
++            <Button
++              loading={sending}
++              disabled={connected.length === 0}
++              icon={<Plus />}
++              onClick={() => void submitPost()}
++            >
++              {mode === 'now' ? 'Post now' : 'Schedule post'}
++            </Button>
++            {xLength > 280 && <span className="text-sm text-brand">X limit: {xLength} / 280</span>}
++          </div>
++          {composeError && <ErrorBox message={composeError} />}
++        </div>
++      </Card>
++
++      <Card>
++        <CardHead title="History" note="The latest 50 posts with per-account delivery results." />
++        {posts.loading ? (
++          <Spinner />
++        ) : postList.length === 0 ? (
++          <Empty icon={<Share2 />} title="Nothing posted yet">
++            Compose your first post above.
++          </Empty>
++        ) : (
++          <ul className="space-y-3">
++            {postList.map((post) => (
++              <li key={post.id} className="rounded-xl border border-line bg-white px-4 py-3">
++                <div className="flex flex-wrap items-center gap-2">
++                  <Badge tone={POST_TONES[post.data.status] || 'wash'}>{post.data.status}</Badge>
++                  <span className="text-sm text-muted">
++                    {fmtDate(post.data.sent_at || post.data.schedule_at || post.created_at)}
++                  </span>
++                  <span className="text-sm text-muted">
++                    {post.data.accounts.length} account{post.data.accounts.length === 1 ? '' : 's'}
++                  </span>
++                  <span className="ml-auto flex items-center gap-2">
++                    {post.data.status === 'queued' && (
++                      <Button variant="outline" size="sm" onClick={() => void cancelPost(post)}>
++                        Cancel
++                      </Button>
++                    )}
++                    {post.data.status !== 'cancelled' && post.data.status !== 'queued' && (
++                      <Trash2 className="h-4 w-4 text-muted" aria-hidden />
++                    )}
++                  </span>
++                </div>
++                <p className="mt-1.5 whitespace-pre-wrap text-sm text-ink">{post.data.content}</p>
++                {post.data.link && (
++                  <a href={post.data.link} target="_blank" rel="noreferrer" className="mt-1 block truncate text-sm text-navy underline">
++                    {post.data.link}
++                  </a>
++                )}
++                {post.data.results && post.data.results.length > 0 && (
++                  <ul className="mt-2 space-y-1">
++                    {post.data.results.map((r) => (
++                      <li key={`${r.account}-${r.platform}`} className="text-xs">
++                        <span className={r.ok ? 'text-emerald-700' : 'text-brand'}>
++                          {r.ok ? '✓' : '✗'} {PLATFORM_META[r.platform as Platform]?.label ?? r.platform}
++                        </span>
++                        {!r.ok && <span className="text-muted"> — {r.detail}</span>}
++                      </li>
++                    ))}
++                  </ul>
++                )}
++              </li>
++            ))}
++          </ul>
++        )}
++      </Card>
++
++      <Toast message={toast} />
++    </div>
++  );
++}
+-- 
+2.39.5
+
