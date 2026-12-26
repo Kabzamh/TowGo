@@ -1,0 +1,64 @@
+diff --git a/api/mail-send.js b/api/mail-send.js
+index 8f52485..44bd25d 100644
+--- a/api/mail-send.js
++++ b/api/mail-send.js
+@@ -62,6 +62,47 @@ async function verifyUser(token) {
+   }
+ }
+ 
++/** Branded signature appended to every mail the desk sends (HTML + text). */
++function escapeHtml(value) {
++  return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
++}
++
++/** Make bare URLs clickable in the HTML part (compose is plain text). */
++function linkify(escaped) {
++  return escaped.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#0f6fa8;">$1</a>');
++}
++
++function signatureHtml(senderName) {
++  const name = escapeHtml(senderName || '180news Newsroom');
++  return [
++    '<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:26px;border-collapse:collapse;max-width:560px;font-family:Arial,Helvetica,sans-serif;">',
++    '  <tr>',
++    '    <td valign="top" style="border-top:3px solid #890303;padding:12px 14px 0 0;">',
++    '      <img src="https://www.180news.co.za/logo.png" alt="180news" width="104" style="display:block;width:104px;height:auto;border:0;" />',
++    '    </td>',
++    '    <td valign="middle" style="border-top:3px solid #890303;padding-top:12px;font-size:13px;line-height:1.5;color:#0f172a;">',
++    `      <p style="margin:0;font-size:14px;font-weight:800;color:#02034f;">${name}</p>`,
++    '      <p style="margin:1px 0 0;font-size:12px;color:#64748b;">180news &middot; Live South African news headlines</p>',
++    '      <p style="margin:6px 0 0;font-size:12px;">',
++    '        <a href="https://www.180news.co.za" style="color:#02034f;font-weight:700;text-decoration:none;">www.180news.co.za</a>',
++    '        <span style="color:#94a3b8;">&nbsp;&middot;&nbsp;</span>',
++    '        <a href="https://www.180news.co.za/subscribe" style="color:#890303;font-weight:700;text-decoration:none;">Get the daily briefing &rarr;</a>',
++    '      </p>',
++    '    </td>',
++    '  </tr>',
++    '</table>',
++  ].join('\n');
++}
++
++function signatureText(senderName) {
++  return [
++    '-- ',
++    senderName || '180news Newsroom',
++    '180news \u00b7 Live South African news headlines',
++    'www.180news.co.za \u00b7 Get the daily briefing: https://www.180news.co.za/subscribe',
++  ].join('\n');
++}
++
+ export default async function handler(req, res) {
+   cors(res);
+   if (req.method === 'OPTIONS') {
+@@ -138,7 +179,10 @@ export default async function handler(req, res) {
+       to: to.join(', '),
+       cc: cc.length ? cc.join(', ') : undefined,
+       subject: subject || '(no subject)',
+-      text,
++      text: `${text}\n${signatureText(senderName)}`,
++      // The composed body plus the branded signature block. Clients that
++      // prefer the plain-text part still get the text signature above.
++      html: `${linkify(escapeHtml(text)).replace(/\r?\n/g, '<br/>')}${signatureHtml(senderName)}`,
+     });
+     res.status(200).json({ ok: true, id: info.messageId || null });
+   } catch (e) {
