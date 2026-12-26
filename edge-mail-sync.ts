@@ -491,7 +491,7 @@ Deno.serve(async (req) => {
     }
 
     const { data: staff } = await admin.from('newsroom_staff').select('user_id').eq('active', true)
-    const staffIds = (staff || []).map((s) => String(s.user_id))
+    const allStaff = (staff || []).map((s) => String(s.user_id))
     const hosts = await imapHosts()
     const errors: string[] = []
     const detail: Record<string, unknown>[] = []
@@ -506,6 +506,16 @@ Deno.serve(async (req) => {
       for (const r of rows || []) {
         const uid = (r.ext as { uid?: number } | null)?.uid
         if (uid != null) seen.add(`${box.email}:${uid}`)
+      }
+      // Each mailbox lands on the desk it forwards to (newsroom@ on the
+      // newsroom profile); a mailbox without a forward is shared by all staff.
+      let staffIds = allStaff
+      try {
+        const { data: rcpt, error: rcptErr } = await admin
+          .rpc('newsroom_mail_recipients', { p_mailbox: box.email })
+        if (!rcptErr && Array.isArray(rcpt) && rcpt.length) staffIds = rcpt.map((v: unknown) => String(v))
+      } catch {
+        /* fall back to all staff */
       }
       const res = await syncMailbox(admin, box, staffIds, hosts, seen)
       imported += res.imported
