@@ -1,0 +1,91 @@
+diff --git a/src/App.tsx b/src/App.tsx
+index 081164b..dfdbf9e 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -14,6 +14,7 @@ import { trackPageVisit } from './lib/newsroom'
+ import About from './pages/About'
+ import Api from './pages/Api'
+ import Privacy from './pages/Privacy'
++import Subscribe from './pages/Subscribe'
+ import Terms from './pages/Terms'
+ import Admin from './pages/Admin'
+ import { AdminAds, AdminScheduled, AdminTags, AdminTeam } from './pages/AdminTools'
+@@ -73,6 +74,7 @@ function Shell() {
+           <Route path="/api" element={<Api />} />
+           <Route path="/privacy" element={<Privacy />} />
+           <Route path="/terms" element={<Terms />} />
++          <Route path="/subscribe" element={<Subscribe />} />
+           <Route path="/submit" element={<AdminGate area="write"><Submit /></AdminGate>} />
+           <Route path="/control" element={<AdminGate><Control /></AdminGate>} />
+           <Route path="/admin" element={<AdminGate area="account"><Admin /></AdminGate>} />
+diff --git a/src/pages/Subscribe.tsx b/src/pages/Subscribe.tsx
+new file mode 100644
+index 0000000..fcce009
+--- /dev/null
++++ b/src/pages/Subscribe.tsx
+@@ -0,0 +1,65 @@
++import { Link } from 'react-router-dom'
++import { ArrowRight, Clock3, MailCheck, ShieldCheck } from 'lucide-react'
++import { NewsletterSignup } from '../components/NewsletterSignup'
++import { useTitle } from '../lib/extras'
++
++/**
++ * Newsletter landing page for the shareable link (180news.co.za/subscribe).
++ * Posted on social media and linked from stories, so it stands alone: the
++ * pitch, the form and the reassurances in one screen, reusing the same
++ * sign-up form (and its honeypot) as the footer band.
++ */
++export default function Subscribe() {
++  useTitle('Subscribe to the 180news briefing')
++  return (
++    <div className="wrap max-w-[980px] pt-7 md:pt-10">
++      <header className="relative border-t border-line pt-4 before:absolute before:-top-px before:left-0 before:h-1.5 before:w-24 before:bg-brand before:content-['']">
++        <p className="text-xs font-black uppercase tracking-[0.14em] text-muted">180news briefing</p>
++        <h1 className="mt-2 text-4xl font-black uppercase leading-none tracking-[-0.02em] md:text-5xl">
++          The front page, in your inbox
++        </h1>
++        <p className="mt-4 max-w-[62ch] text-[17px] leading-relaxed text-body">
++          The day's top South African and international stories, wrapped up by the 180news desk and delivered free to your email every
++          morning. One glance and you're caught up.
++        </p>
++      </header>
++
++      <ul className="mt-8 grid gap-3 sm:grid-cols-3">
++        {[
++          { icon: Clock3, title: '07:00 sharp', body: 'Waiting with your coffee, every morning — weekends too.' },
++          { icon: MailCheck, title: 'Free, no paywall', body: 'Every briefing, every story link, at no cost. No account needed.' },
++          { icon: ShieldCheck, title: 'Leave in one tap', body: 'One-click unsubscribe in every email. Your address is used only for the briefing.' },
++        ].map((b) => {
++          const Icon = b.icon
++          return (
++            <li key={b.title} className="rounded-xl border border-line bg-paper p-4 shadow-[0_1px_2px_rgba(20,22,27,0.04)]">
++              <Icon size={19} strokeWidth={2.3} aria-hidden="true" className="text-brand" />
++              <p className="mt-2 font-extrabold tracking-tight text-ink">{b.title}</p>
++              <p className="mt-1 text-[14px] leading-relaxed text-muted">{b.body}</p>
++            </li>
++          )
++        })}
++      </ul>
++
++      <div className="on-dark mt-8 rounded-2xl bg-navy-deep px-5 py-6 sm:px-7">
++        <NewsletterSignup />
++      </div>
++
++      <p className="mt-4 text-[13px] leading-relaxed text-muted">
++        We store your email and optional details only to send the briefing — see our{' '}
++        <Link to="/privacy" className="font-bold text-ink underline underline-offset-2">
++          privacy policy
++        </Link>
++        .
++      </p>
++
++      <Link
++        to="/"
++        className="mt-6 inline-flex min-h-11 items-center gap-2 text-[15px] font-extrabold text-navy hover:underline"
++      >
++        Not ready? Browse today's stories instead
++        <ArrowRight size={17} strokeWidth={2.5} aria-hidden="true" />
++      </Link>
++    </div>
++  )
++}
