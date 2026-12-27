@@ -179,7 +179,16 @@ async function publishOne(account: SocialAccount, post: Record<string, unknown>,
     const payload: Record<string, unknown> = {
       publish_mode: "immediate",
       caption,
-      targets: active.map((c) => ({ connection_id: str(c.id) })),
+      // YouTube ignores the caption field — give it a real title + the
+      // caption as description; other platforms take the caption alone.
+      targets: active.map((c) => {
+        const target: Record<string, unknown> = { connection_id: str(c.id) };
+        if (str(c.platform) === "youtube") {
+          target.title = (content || "180news").slice(0, 100);
+          target.description = caption;
+        }
+        return target;
+      }),
     };
     if (uploadId) payload.upload_id = uploadId;
     const res = await ssApi(`${SHORTSYNC_API}/posts`, {
