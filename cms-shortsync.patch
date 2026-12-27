@@ -1,0 +1,48 @@
+diff --git a/src/pages/Social.tsx b/src/pages/Social.tsx
+index d972fb3..729d7b7 100644
+--- a/src/pages/Social.tsx
++++ b/src/pages/Social.tsx
+@@ -6,7 +6,7 @@ import {
+   PageHeader, Card, CardHead, Button, Input, TextArea, Badge, Spinner, ErrorBox, Toast, Empty, Toggle, fmtDate,
+ } from '../components/ui';
+ 
+-type Platform = 'facebook' | 'instagram' | 'x';
++type Platform = 'facebook' | 'instagram' | 'x' | 'shortsync';
+ 
+ type SocialAccount = {
+   id: number;
+@@ -59,9 +59,13 @@ const PLATFORM_META: Record<
+     label: 'X (Twitter)',
+     note: 'An OAuth 2.0 user token with tweet.write and users.read from the X developer portal. Posts are limited to 280 characters.',
+   },
++  shortsync: {
++    label: 'ShortSync (all platforms)',
++    note: 'One key posts to every platform linked in your ShortSync workspace. Create a free account at shortsync.app, connect your platforms there, then Settings → API, MCP & webhooks → Create API key and paste the ss_live_ key here.',
++  },
+ };
+ 
+-const ORDER: Platform[] = ['facebook', 'instagram', 'x'];
++const ORDER: Platform[] = ['shortsync', 'facebook', 'instagram', 'x'];
+ 
+ const POST_TONES: Record<string, string> = {
+   queued: 'scheduled',
+@@ -91,6 +95,7 @@ export default function Social() {
+     facebook: { token: '', id: '' },
+     instagram: { token: '', id: '' },
+     x: { token: '', id: '' },
++    shortsync: { token: '', id: '' },
+   });
+ 
+   const [content, setContent] = useState('');
+@@ -353,9 +358,9 @@ export default function Social() {
+                   />
+                 )}
+                 <Input
+-                  label="Access token"
++                  label={platform === 'shortsync' ? 'Workspace API key' : 'Access token'}
+                   type="password"
+-                  placeholder={platform === 'x' ? 'OAuth 2.0 user token' : 'Long-lived Page token'}
++                  placeholder={platform === 'x' ? 'OAuth 2.0 user token' : platform === 'shortsync' ? 'ss_live_… workspace key' : 'Long-lived Page token'}
+                   value={f.token}
+                   onChange={(e) => setForm((s) => ({ ...s, [platform]: { ...f, token: e.target.value } }))}
+                 />
